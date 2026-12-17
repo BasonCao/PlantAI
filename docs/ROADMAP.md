@@ -1,0 +1,41 @@
+# PlantAI implementation roadmap
+
+## M0 — Project foundation (current)
+- Kotlin/Compose Android shell, Vietnamese navigation tabs.
+- Gradle version catalog and CI debug build.
+- Release workflow scaffold; signing intentionally deferred pending owner keystore.
+
+## M1 — UX and persistence
+- Extract feature packages and design system.
+- Room entities/DAOs for plants, identifications, candidates, garden, care tasks/logs, diagnoses, photos and downloaded models.
+- DataStore settings, migrations, backup/export/import.
+
+## M2 — Plant identification
+- CameraX capture and Android Photo Picker.
+- Image normalization (EXIF orientation, resize, JPEG quality, blur/brightness checks).
+- Pl@ntNet provider interface; API key/config handling without embedding secrets.
+- Result provenance, provider confidence, candidate list, taxonomy lookup through GBIF.
+
+## M3 — Offline AI
+- Model manager with manifest, version, size, SHA-256 and license metadata.
+- LiteRT inference abstraction and interpreter lifecycle.
+- Download-on-demand, integrity verification, storage controls and inference benchmarks.
+- Do not ship model weights until license and redistribution rights are verified.
+
+## M4 — Disease triage
+- Disease model interface, class mapping and per-class calibration.
+- Unknown/low-confidence state, image quality gate and safety guidance.
+- Explicitly label output as preliminary visual triage, not definitive diagnosis.
+
+## M5 — Encyclopedia and Explore
+- GBIF taxonomy lookup, Vietnamese aliases/local content pack, source attribution.
+- Offline cache, search, favorites, related species.
+
+## M6 — Garden and Care
+- User-owned plant records, care schedules, WorkManager notifications.
+- Growth photo timeline, care logs, disease history.
+
+## M7 — Release hardening
+- Unit/UI/instrumentation tests, offline/error/rate-limit tests.
+- Stable keystore stored as GitHub Actions secrets; signed APK verification.
+- Privacy review, dependency/model/dataset license audit, release notes.
