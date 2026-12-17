@@ -31,7 +31,8 @@ Debug and release builds are signed with one **fixed key** whenever the
 installs directly over the previous one without uninstalling. The debug
 build deliberately has no `applicationIdSuffix`. `versionCode` must
 increase monotonically with every published build. The app also
-self-updates from GitHub Releases (`releases/latest`): it downloads the
+self-updates from GitHub Releases (the `releases` list, so pre-release
+alphas are included; `releases/latest` would skip them): it downloads the
 `.apk` asset, verifies SHA-256 when a checksum asset is present, and opens
 the system installer. See `docs/RELEASE.md` for the full signing, release
 and update procedure. Keystores, passwords and API keys are never committed.

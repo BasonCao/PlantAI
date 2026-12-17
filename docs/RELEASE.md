@@ -45,8 +45,10 @@ tại nữa — phải sao lưu keystore + mật khẩu ở nơi an toàn ngoài
 
 ## Tự cập nhật trong ứng dụng (GitHub Release)
 
-- App kiểm tra `https://api.github.com/repos/BasonCao/PlantAI/releases/latest`
-  (không cần API key) khi mở app (im lặng, chỉ hiện banner ở Home khi có
+- App kiểm tra `https://api.github.com/repos/BasonCao/PlantAI/releases?per_page=10`
+  (không cần API key; không dùng `releases/latest` vì endpoint đó bỏ qua
+  pre-release, mà các bản alpha đều là pre-release). App chọn release
+  không phải bản nháp, có asset `.apk`, mới nhất (kể cả pre-release). khi mở app (im lặng, chỉ hiện banner ở Home khi có
   bản mới) và khi người dùng bấm **Kiểm tra cập nhật** trong
   Settings → Cập nhật.
 - Thẻ (tag) của release được so với `versionName` hiện tại, hỗ trợ dạng

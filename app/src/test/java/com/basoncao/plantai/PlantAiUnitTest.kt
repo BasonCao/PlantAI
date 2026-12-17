@@ -11,6 +11,8 @@ import com.basoncao.plantai.feature.encyclopedia.CommonNames
 import com.basoncao.plantai.feature.identification.ImageMath
 import com.basoncao.plantai.network.GbifSearchResponse
 import com.basoncao.plantai.feature.update.AppVersion
+import com.basoncao.plantai.feature.update.ReleaseCandidate
+import com.basoncao.plantai.feature.update.ReleaseSelector
 import com.basoncao.plantai.network.GeminiTranslation
 import com.basoncao.plantai.network.InatLicenses
 import com.basoncao.plantai.network.PerenualCare
@@ -133,6 +135,49 @@ class PlantAiUnitTest {
         assertFalse(AppVersion.isNewer("v1.0.0-alpha03", "1.0.0-alpha03"))
         assertFalse(AppVersion.isNewer("v1.0.0-alpha02", "1.0.0-alpha03"))
         assertFalse(AppVersion.isNewer("not-a-version", "1.0.0"))
+    }
+
+    @Test
+    fun updateReleaseSelectionIncludesPrereleases() {
+        fun candidate(tag: String, draft: Boolean = false, apk: Boolean = true) =
+            ReleaseCandidate(
+                tag = tag,
+                name = "PlantAI $tag",
+                notes = "",
+                draft = draft,
+                apkUrl = if (apk) "https://example.invalid/PlantAI-$tag.apk" else null,
+                apkName = if (apk) "PlantAI-$tag.apk" else "",
+                apkSizeBytes = 1_000,
+                checksumUrl = "https://example.invalid/SHA256SUMS.txt"
+            )
+        // Newest pre-release wins over the installed alpha and older releases.
+        val picked = ReleaseSelector.select(
+            listOf(
+                candidate("v1.0.0-alpha07"),
+                candidate("v1.0.0-alpha09"),
+                candidate("v1.0.0-alpha08")
+            ),
+            currentVersion = "1.0.0-alpha07"
+        )
+        assertEquals("v1.0.0-alpha09", picked?.tag)
+        // Drafts and releases without an .apk are skipped.
+        val skipped = ReleaseSelector.select(
+            listOf(
+                candidate("v1.0.0-alpha10", draft = true),
+                candidate("v1.0.0-alpha09", apk = false),
+                candidate("v1.0.0-alpha08")
+            ),
+            currentVersion = "1.0.0-alpha07"
+        )
+        assertEquals("v1.0.0-alpha08", skipped?.tag)
+        // Nothing newer than the installed build -> up to date.
+        assertNull(
+            ReleaseSelector.select(
+                listOf(candidate("v1.0.0-alpha09"), candidate("v1.0.0-alpha08")),
+                currentVersion = "1.0.0-alpha09"
+            )
+        )
+        assertNull(ReleaseSelector.select(emptyList(), currentVersion = "1.0.0-alpha09"))
     }
 
     @Test

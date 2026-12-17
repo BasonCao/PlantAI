@@ -11,7 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONObject
+import org.json.JSONArray
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -20,8 +20,10 @@ import java.util.concurrent.TimeUnit
 /**
  * In-app self-update from GitHub Releases of BasonCao/PlantAI.
  *
- * Flow: GET /repos/BasonCao/PlantAI/releases/latest (no key needed) ->
- * compare the release tag with [BuildConfig.VERSION_NAME] -> download the
+ * Flow: GET /repos/BasonCao/PlantAI/releases?per_page=10 (no key needed;
+ * the /releases/latest endpoint skips pre-releases, and PlantAI alphas are
+ * published as pre-releases) -> pick the newest non-draft release with an
+ * .apk asset -> compare its tag with [BuildConfig.VERSION_NAME] -> download the
  * .apk asset into cache -> verify SHA-256 when the release ships a
  * checksum asset -> hand the file to the system installer via FileProvider.
  *
@@ -80,6 +82,46 @@ data class ReleaseInfo(
     val checksumUrl: String?
 )
 
+/** One GitHub release reduced to the fields update selection needs. */
+data class ReleaseCandidate(
+    val tag: String,
+    val name: String,
+    val notes: String,
+    val draft: Boolean,
+    val apkUrl: String?,
+    val apkName: String,
+    val apkSizeBytes: Long,
+    val checksumUrl: String?
+)
+
+/**
+ * Pure selection logic (unit-tested): newest non-draft release that ships an
+ * .apk, pre-releases included; null when none is newer than [currentVersion].
+ */
+object ReleaseSelector {
+    fun select(candidates: List<ReleaseCandidate>, currentVersion: String): ReleaseInfo? {
+        val best = candidates
+            .filter { !it.draft && it.tag.isNotBlank() && !it.apkUrl.isNullOrBlank() }
+            .maxWithOrNull { a, b ->
+                when {
+                    AppVersion.isNewer(a.tag, b.tag) -> 1
+                    AppVersion.isNewer(b.tag, a.tag) -> -1
+                    else -> 0
+                }
+            } ?: return null
+        if (!AppVersion.isNewer(best.tag, currentVersion)) return null
+        return ReleaseInfo(
+            tag = best.tag,
+            name = best.name.ifBlank { best.tag },
+            notes = best.notes,
+            apkUrl = best.apkUrl.orEmpty(),
+            apkName = best.apkName,
+            apkSizeBytes = best.apkSizeBytes,
+            checksumUrl = best.checksumUrl
+        )
+    }
+}
+
 sealed interface UpdateState {
     data object Idle : UpdateState
     data object Checking : UpdateState
@@ -112,7 +154,7 @@ class AppUpdater(private val context: Context) {
     suspend fun checkLatest(): Result<ReleaseInfo?> = withContext(Dispatchers.IO) {
         runCatching {
             val request = Request.Builder()
-                .url(LATEST_RELEASE_URL)
+                .url(RELEASES_URL)
                 .header("Accept", "application/vnd.github+json")
                 .header("User-Agent", "PlantAI/${BuildConfig.VERSION_NAME}")
                 .build()
@@ -130,47 +172,48 @@ class AppUpdater(private val context: Context) {
                 }
                 val body = response.body?.string()
                     ?: throw IOException("GitHub trả về dữ liệu trống.")
-                val json = JSONObject(body)
-                if (json.optBoolean("draft") || json.optBoolean("prerelease")) {
-                    return@use null
-                }
-                val tag = json.optString("tag_name")
-                if (tag.isBlank()) throw IOException("Bản phát hành thiếu thẻ phiên bản.")
-                if (!AppVersion.isNewer(tag, currentVersion)) return@use null
-                val assets = json.optJSONArray("assets")
-                    ?: throw IOException("Bản $tag chưa đính kèm file cài đặt.")
-                var apkUrl: String? = null
-                var apkName = ""
-                var apkSize = 0L
-                var checksumUrl: String? = null
-                for (i in 0 until assets.length()) {
-                    val asset = assets.optJSONObject(i) ?: continue
-                    val name = asset.optString("name")
-                    val url = asset.optString("browser_download_url")
-                    when {
-                        name.endsWith(".apk", ignoreCase = true) -> {
-                            apkUrl = url
-                            apkName = name
-                            apkSize = asset.optLong("size")
+                val releases = JSONArray(body)
+                val candidates = buildList {
+                    for (r in 0 until releases.length()) {
+                        val json = releases.optJSONObject(r) ?: continue
+                        var apkUrl: String? = null
+                        var apkName = ""
+                        var apkSize = 0L
+                        var checksumUrl: String? = null
+                        val assets = json.optJSONArray("assets")
+                        if (assets != null) {
+                            for (i in 0 until assets.length()) {
+                                val asset = assets.optJSONObject(i) ?: continue
+                                val name = asset.optString("name")
+                                val url = asset.optString("browser_download_url")
+                                when {
+                                    name.endsWith(".apk", ignoreCase = true) -> {
+                                        apkUrl = url
+                                        apkName = name
+                                        apkSize = asset.optLong("size")
+                                    }
+                                    name.contains("sha256", ignoreCase = true) ||
+                                        name.endsWith(".sha256", ignoreCase = true) -> {
+                                        checksumUrl = url
+                                    }
+                                }
+                            }
                         }
-                        name.contains("sha256", ignoreCase = true) ||
-                            name.endsWith(".sha256", ignoreCase = true) -> {
-                            checksumUrl = url
-                        }
+                        add(
+                            ReleaseCandidate(
+                                tag = json.optString("tag_name"),
+                                name = json.optString("name"),
+                                notes = json.optString("body"),
+                                draft = json.optBoolean("draft"),
+                                apkUrl = apkUrl,
+                                apkName = apkName,
+                                apkSizeBytes = apkSize,
+                                checksumUrl = checksumUrl
+                            )
+                        )
                     }
                 }
-                val url = apkUrl ?: throw IOException(
-                    "Bản $tag chưa đính kèm file .apk để cài đặt."
-                )
-                ReleaseInfo(
-                    tag = tag,
-                    name = json.optString("name").ifBlank { tag },
-                    notes = json.optString("body"),
-                    apkUrl = url,
-                    apkName = apkName,
-                    apkSizeBytes = apkSize,
-                    checksumUrl = checksumUrl
-                )
+                ReleaseSelector.select(candidates, currentVersion)
             }
         }.recoverCatching { error ->
             throw IOException(
@@ -321,7 +364,7 @@ class AppUpdater(private val context: Context) {
     }
 
     companion object {
-        const val LATEST_RELEASE_URL =
-            "https://api.github.com/repos/BasonCao/PlantAI/releases/latest"
+        const val RELEASES_URL =
+            "https://api.github.com/repos/BasonCao/PlantAI/releases?per_page=10"
     }
 }
