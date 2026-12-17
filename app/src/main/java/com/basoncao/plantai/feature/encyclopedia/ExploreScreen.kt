@@ -248,83 +248,9 @@ fun ExploreScreen(
     }
 
 
-    // Perenual long-form care guide, loaded only on tap to save the
-    // free daily quota; translated with the same Gemini mechanism.
-    var guideOutcome by remember(species.displayName) {
-        mutableStateOf<PerenualGuideOutcome?>(null)
-    }
-    var guideLoading by remember(species.displayName) {
-        mutableStateOf(false)
-    }
-    var guideTranslated by remember(species.displayName) {
-        mutableStateOf<String?>(null)
-    }
-    var guideShowTranslated by remember(species.displayName) {
-        mutableStateOf(false)
-    }
-    var guideTranslating by remember(species.displayName) {
-        mutableStateOf(false)
-    }
-    var guideTranslateError by remember(species.displayName) {
-        mutableStateOf<String?>(null)
-    }
-    fun loadGuide(speciesId: Int) {
-        if (guideLoading || guideOutcome != null) return
-        guideLoading = true
-        detailScope.launch {
-            val key = settingsStore.perenualKey()
-            guideOutcome = if (key.isNullOrBlank()) {
-                PerenualGuideOutcome.Failure(
-                    "Chưa có API key Perenual. Thêm key trong Settings."
-                )
-            } else {
-                PerenualRepository.guide(speciesId, key)
-            }
-            guideLoading = false
-        }
-    }
-    fun translateGuide(text: String) {
-        if (guideTranslating) return
-        GeminiTranslator.cached(species.displayName, text)?.let {
-            guideTranslated = it
-            guideShowTranslated = true
-            guideTranslateError = null
-            return
-        }
-        guideTranslating = true
-        guideTranslateError = null
-        detailScope.launch {
-            val keys = settingsStore.geminiKeys()
-            if (keys.isEmpty()) {
-                guideTranslating = false
-                guideTranslateError =
-                    "Chưa có API key Gemini. Thêm key trong Settings " +
-                        "để dịch sang tiếng Việt."
-                return@launch
-            }
-            val outcome = GeminiTranslator.translate(
-                apiKeys = keys,
-                startKeyIndex = settingsStore.geminiLastGoodKeyIndex(),
-                speciesName = species.displayName,
-                sourceText = text
-            )
-            guideTranslating = false
-            when (outcome) {
-                is GeminiOutcome.Success -> {
-                    guideTranslated = outcome.text
-                    guideShowTranslated = true
-                    settingsStore.setGeminiLastGoodKeyIndex(
-                        outcome.usedKeyIndex
-                    )
-                }
-                is GeminiOutcome.Failure ->
-                    guideTranslateError = outcome.message
-            }
-        }
-    }
     LazyColumn(
         state = rememberLazyListState(),
-        modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 22.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
@@ -681,9 +607,83 @@ private fun SpeciesDetailScreen(
             }
         }
     }
+    // Perenual long-form care guide, loaded only on tap to save the
+    // free daily quota; translated with the same Gemini mechanism.
+    var guideOutcome by remember(species.displayName) {
+        mutableStateOf<PerenualGuideOutcome?>(null)
+    }
+    var guideLoading by remember(species.displayName) {
+        mutableStateOf(false)
+    }
+    var guideTranslated by remember(species.displayName) {
+        mutableStateOf<String?>(null)
+    }
+    var guideShowTranslated by remember(species.displayName) {
+        mutableStateOf(false)
+    }
+    var guideTranslating by remember(species.displayName) {
+        mutableStateOf(false)
+    }
+    var guideTranslateError by remember(species.displayName) {
+        mutableStateOf<String?>(null)
+    }
+    fun loadGuide(speciesId: Int) {
+        if (guideLoading || guideOutcome != null) return
+        guideLoading = true
+        detailScope.launch {
+            val key = settingsStore.perenualKey()
+            guideOutcome = if (key.isNullOrBlank()) {
+                PerenualGuideOutcome.Failure(
+                    "Chưa có API key Perenual. Thêm key trong Settings."
+                )
+            } else {
+                PerenualRepository.guide(speciesId, key)
+            }
+            guideLoading = false
+        }
+    }
+    fun translateGuide(text: String) {
+        if (guideTranslating) return
+        GeminiTranslator.cached(species.displayName, text)?.let {
+            guideTranslated = it
+            guideShowTranslated = true
+            guideTranslateError = null
+            return
+        }
+        guideTranslating = true
+        guideTranslateError = null
+        detailScope.launch {
+            val keys = settingsStore.geminiKeys()
+            if (keys.isEmpty()) {
+                guideTranslating = false
+                guideTranslateError =
+                    "Chưa có API key Gemini. Thêm key trong Settings " +
+                        "để dịch sang tiếng Việt."
+                return@launch
+            }
+            val outcome = GeminiTranslator.translate(
+                apiKeys = keys,
+                startKeyIndex = settingsStore.geminiLastGoodKeyIndex(),
+                speciesName = species.displayName,
+                sourceText = text
+            )
+            guideTranslating = false
+            when (outcome) {
+                is GeminiOutcome.Success -> {
+                    guideTranslated = outcome.text
+                    guideShowTranslated = true
+                    settingsStore.setGeminiLastGoodKeyIndex(
+                        outcome.usedKeyIndex
+                    )
+                }
+                is GeminiOutcome.Failure ->
+                    guideTranslateError = outcome.message
+            }
+        }
+    }
     LazyColumn(
         state = rememberLazyListState(),
-        modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 22.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {

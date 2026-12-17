@@ -116,7 +116,7 @@ fun HomeScreen(
 
     LazyColumn(
         state = rememberLazyListState(),
-        modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 22.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
