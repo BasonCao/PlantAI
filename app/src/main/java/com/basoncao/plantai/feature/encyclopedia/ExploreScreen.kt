@@ -1,13 +1,14 @@
 package com.basoncao.plantai.feature.encyclopedia
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,8 +21,12 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Yard
+import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material.icons.outlined.Thermostat
+import androidx.compose.material.icons.outlined.WaterDrop
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -50,7 +55,12 @@ import com.basoncao.plantai.network.GbifRepository
 import com.basoncao.plantai.network.GbifSpecies
 import com.basoncao.plantai.network.SpeciesDetail
 import com.basoncao.plantai.ui.components.BotanicalArt
+import com.basoncao.plantai.ui.components.CareMetric
+import com.basoncao.plantai.ui.components.CareMetricRow
 import com.basoncao.plantai.ui.components.ChipRow
+import com.basoncao.plantai.ui.components.CircleIconButton
+import com.basoncao.plantai.ui.components.ComingSoonTag
+import com.basoncao.plantai.ui.components.PrimaryPillButton
 import com.basoncao.plantai.ui.components.EmptyStateCard
 import com.basoncao.plantai.ui.components.PlantSearchBar
 import com.basoncao.plantai.ui.components.ScreenTitle
@@ -166,7 +176,7 @@ fun ExploreScreen(
                     onClick = { search(query) },
                     enabled = query.isNotBlank() && !loading,
                     modifier = Modifier.fillMaxWidth().height(50.dp),
-                    shape = RoundedCornerShape(16.dp)
+                    shape = RoundedCornerShape(999.dp)
                 ) {
                     if (loading) {
                         CircularProgressIndicator(
@@ -364,32 +374,126 @@ private fun SpeciesDetailScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.Outlined.ArrowBack, contentDescription = "Quay lại")
-                }
-                Text("Chi tiết loài", style = MaterialTheme.typography.titleLarge)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CircleIconButton(
+                    icon = Icons.Outlined.ArrowBack,
+                    contentDescription = "Quay lại",
+                    onClick = onBack
+                )
+                Text("Details", style = MaterialTheme.typography.titleLarge)
+                CircleIconButton(
+                    icon = Icons.Outlined.MoreVert,
+                    contentDescription = "Yêu thích",
+                    onClick = { onToggleFavorite(!isFavorite) }
+                )
             }
         }
         item {
-            BotanicalArt(
-                Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(24.dp))
-            )
+            // Mint hero area; vector placeholder until licensed photos exist.
+            Box(
+                Modifier.fillMaxWidth().height(250.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                BotanicalArt(Modifier.fillMaxSize())
+            }
         }
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    detail.vernacularNames.firstOrNull()?.vernacularName
-                        ?: species.displayName,
-                    style = MaterialTheme.typography.headlineMedium
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        detail.vernacularNames.firstOrNull()?.vernacularName
+                            ?: species.displayName,
+                        style = MaterialTheme.typography.headlineMedium
+                    )
+                    Text(
+                        species.scientificName.ifBlank { species.displayName },
+                        style = ScientificNameStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (species.family.isNotBlank()) {
+                        Text(
+                            "Họ ${species.family}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.SmartToy,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text("AI Chat", style = MaterialTheme.typography.labelLarge)
+                    }
+                    ComingSoonTag()
+                }
+            }
+        }
+        item {
+            // Care stat pills in the reference style. GBIF carries no care
+            // data, so values stay "—" instead of invented numbers.
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                        .copy(alpha = 0.45f)
                 )
+            ) {
+                Column(
+                    Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CareMetricRow(
+                        listOf(
+                            CareMetric(Icons.Outlined.WbSunny, "—", "Ánh sáng"),
+                            CareMetric(Icons.Outlined.Thermostat, "—", "Nhiệt độ"),
+                            CareMetric(Icons.Outlined.WaterDrop, "—", "Độ ẩm")
+                        )
+                    )
+                    Text(
+                        "Ánh sáng · Nhiệt độ · Độ ẩm: chưa có dữ liệu chăm sóc " +
+                            "thật cho loài này trong nguồn hiện tại.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        item { SectionHeader(title = "Photo Gallery") }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    repeat(3) {
+                        BotanicalArt(
+                            Modifier.weight(1f).height(92.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                        )
+                    }
+                }
                 Text(
-                    species.scientificName.ifBlank { species.displayName },
-                    style = ScientificNameStyle,
+                    "Chưa có ảnh loài có giấy phép rõ ràng; hình trên là " +
+                        "minh họa vector, không phải ảnh thật.",
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
+        item { SectionHeader(title = "General Information") }
         item {
             Card(
                 shape = RoundedCornerShape(22.dp),
@@ -438,10 +542,11 @@ private fun SpeciesDetailScreen(
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(
                     onClick = { onToggleFavorite(!isFavorite) },
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.fillMaxWidth().height(52.dp)
                 ) {
                     Icon(
                         if (isFavorite) Icons.Filled.Favorite
@@ -450,16 +555,10 @@ private fun SpeciesDetailScreen(
                     )
                     Text(if (isFavorite) "  Đã yêu thích" else "  Yêu thích")
                 }
-                OutlinedButton(
-                    onClick = onAddToGarden,
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(
-                        Icons.Outlined.Yard, contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text("  Lưu vào vườn")
-                }
+                PrimaryPillButton(
+                    text = "+  Add to garden",
+                    onClick = onAddToGarden
+                )
             }
         }
         notice?.let { message ->

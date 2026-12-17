@@ -1,55 +1,85 @@
 package com.basoncao.plantai.feature.home
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Eco
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material.icons.outlined.Thermostat
 import androidx.compose.material.icons.outlined.WaterDrop
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.Yard
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.basoncao.plantai.data.FavoriteEntity
 import com.basoncao.plantai.data.IdentificationEntity
 import com.basoncao.plantai.data.PlantRepository
+import com.basoncao.plantai.feature.update.UpdateBanner
+import com.basoncao.plantai.feature.update.UpdateState
 import com.basoncao.plantai.ui.components.BotanicalArt
+import com.basoncao.plantai.ui.components.CareMetric
+import com.basoncao.plantai.ui.components.ChipRow
+import com.basoncao.plantai.ui.components.CircleIconButton
 import com.basoncao.plantai.ui.components.EmptyStateCard
 import com.basoncao.plantai.ui.components.InfoDialog
+import com.basoncao.plantai.ui.components.PastelActionTile
+import com.basoncao.plantai.ui.components.PlantGridCard
 import com.basoncao.plantai.ui.components.PlantSearchBar
 import com.basoncao.plantai.ui.components.SectionHeader
+import com.basoncao.plantai.ui.theme.PlantPastel
 import com.basoncao.plantai.ui.theme.ScientificNameStyle
-import java.text.DateFormat
-import java.util.Date
+import kotlinx.coroutines.launch
+
+private val DiscoverCategories = listOf("All", "Decor", "Pet-Friendly", "Blooming")
+
+/** One Discover card, always backed by real local data. */
+private data class DiscoverItem(
+    val key: String,
+    val title: String,
+    val subtitle: String?,
+    val imagePath: String?,
+    val isFavorite: Boolean,
+    val scientificName: String,
+    val commonName: String?,
+    val family: String?,
+    val gbifKey: Long?
+)
 
 @Composable
 fun HomeScreen(
@@ -59,13 +89,29 @@ fun HomeScreen(
     onExplore: () -> Unit,
     onDiagnosis: () -> Unit,
     onHistory: () -> Unit,
+    updateState: UpdateState = UpdateState.Idle,
+    onOpenUpdate: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var categoryIndex by rememberSaveable { mutableIntStateOf(0) }
     var showNotifications by rememberSaveable { mutableStateOf(false) }
+    var showAiChatSoon by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val recent by repository.recentIdentifications.collectAsState(initial = emptyList())
+    val favorites by repository.favorites.collectAsState(initial = emptyList())
+    val garden by repository.gardenPlants.collectAsState(initial = emptyList())
     val pendingTasks by repository.pendingCareTasks.collectAsState(initial = emptyList())
     val dueCount = pendingTasks.count { it.dueAt <= System.currentTimeMillis() }
+    val favoriteNames = favorites.map { it.scientificName }.toSet()
+
+    // Discover = favorites first, then recent identifications not already
+    // favorited. No sample plants: empty data shows an empty state.
+    val discoverItems = buildList {
+        favorites.forEach { fav -> add(fav.toDiscoverItem()) }
+        recent.filter { it.topScientificName !in favoriteNames }
+            .forEach { item -> add(item.toDiscoverItem()) }
+    }
 
     LazyColumn(
         modifier.fillMaxSize(),
@@ -96,60 +142,68 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            "PlantAI", style = MaterialTheme.typography.titleMedium,
+                            "Khu vườn của bạn",
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                     }
                 }
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface) {
-                    IconButton(onClick = { showNotifications = true }) {
-                        Icon(Icons.Outlined.NotificationsNone, contentDescription = "Thông báo")
-                    }
-                }
+                CircleIconButton(
+                    icon = Icons.Outlined.NotificationsNone,
+                    contentDescription = "Thông báo",
+                    onClick = { showNotifications = true }
+                )
             }
         }
 
-        item { Text("Hôm nay mình\ntrồng gì?", style = MaterialTheme.typography.headlineLarge) }
+        item {
+            UpdateBanner(state = updateState, onOpenSettings = onOpenUpdate)
+        }
 
         item {
             PlantSearchBar(
                 query = query,
                 onQueryChange = { query = it },
-                placeholder = "Tìm cây hoặc vấn đề trên cây…",
+                placeholder = "Tìm kiếm cây…",
                 onScanClick = onIdentify
             )
         }
 
         item {
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PastelActionTile(
+                    icon = Icons.Outlined.PhotoCamera,
+                    label = "Identify",
+                    container = PlantPastel.YellowContainer,
+                    tint = PlantPastel.YellowTint,
+                    modifier = Modifier.weight(1f),
+                    onClick = onIdentify
                 )
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        Modifier.weight(1.15f),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text("AI Plant Scan", style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            "Nhận diện cây chỉ trong vài giây từ một bức ảnh rõ nét.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Button(onClick = onIdentify, shape = RoundedCornerShape(16.dp)) {
-                            Text("Quét ngay")
-                        }
-                    }
-                    BotanicalArt(
-                        Modifier.weight(0.85f).height(150.dp).clip(RoundedCornerShape(20.dp))
-                    )
-                }
+                PastelActionTile(
+                    icon = Icons.Outlined.Yard,
+                    label = "Plant Care",
+                    container = PlantPastel.GreenContainer,
+                    tint = PlantPastel.GreenTint,
+                    modifier = Modifier.weight(1f),
+                    onClick = onGarden
+                )
+                PastelActionTile(
+                    icon = Icons.Outlined.HealthAndSafety,
+                    label = "Diagnose",
+                    container = PlantPastel.PinkContainer,
+                    tint = PlantPastel.PinkTint,
+                    modifier = Modifier.weight(1f),
+                    onClick = onDiagnosis
+                )
+                PastelActionTile(
+                    icon = Icons.Outlined.SmartToy,
+                    label = "AI Chat",
+                    container = PlantPastel.BlueContainer,
+                    tint = PlantPastel.BlueTint,
+                    modifier = Modifier.weight(1f),
+                    badge = "Sắp có",
+                    onClick = { showAiChatSoon = true }
+                )
             }
         }
 
@@ -182,6 +236,110 @@ fun HomeScreen(
 
         item {
             SectionHeader(
+                title = "Discover plant",
+                actionLabel = "See all",
+                onAction = onExplore
+            )
+        }
+        item {
+            ChipRow(
+                options = DiscoverCategories,
+                selectedIndex = categoryIndex,
+                onSelect = { categoryIndex = it },
+                modifier = Modifier.horizontalScroll(rememberScrollState())
+            )
+        }
+        when {
+            categoryIndex != 0 -> item {
+                EmptyStateCard(
+                    icon = Icons.Outlined.FavoriteBorder,
+                    title = "Chưa có dữ liệu phân loại \"${DiscoverCategories[categoryIndex]}\"",
+                    subtitle = "PlantAI chưa có nguồn dữ liệu chăm sóc/phân loại " +
+                        "đáng tin cậy cho nhóm này nên không tự gán nhãn cho cây."
+                )
+            }
+            discoverItems.isEmpty() -> item {
+                EmptyStateCard(
+                    icon = Icons.Outlined.History,
+                    title = "Chưa có cây nào để khám phá",
+                    subtitle = "Nhận diện cây đầu tiên hoặc đánh dấu yêu thích, " +
+                        "cây sẽ xuất hiện tại đây kèm ảnh của bạn."
+                )
+            }
+            else -> {
+                items(
+                    discoverItems.chunked(2),
+                    key = { row -> row.joinToString("|") { it.key } }
+                ) { rowItems ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        rowItems.forEach { item ->
+                            PlantGridCard(
+                                title = item.title,
+                                subtitle = item.subtitle,
+                                imagePath = item.imagePath,
+                                isFavorite = item.isFavorite,
+                                metrics = unknownCareMetrics(),
+                                modifier = Modifier.weight(1f),
+                                onToggleFavorite = {
+                                    scope.launch {
+                                        repository.toggleFavorite(
+                                            item.scientificName,
+                                            item.commonName,
+                                            item.family,
+                                            item.gbifKey,
+                                            !item.isFavorite
+                                        )
+                                    }
+                                },
+                                onClick = onExplore
+                            )
+                        }
+                        if (rowItems.size == 1) {
+                            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+                item {
+                    Text(
+                        "Chỉ số nước / ánh sáng / nhiệt độ hiển thị \"—\" khi chưa có " +
+                            "dữ liệu chăm sóc thật cho loài; PlantAI không tự bịa số liệu.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        item {
+            SectionHeader(
+                title = "Easy-Care Plants",
+                actionLabel = "See all",
+                onAction = onGarden
+            )
+        }
+        if (garden.isEmpty()) {
+            item {
+                EasyCareRow(
+                    title = "Chưa có cây trong vườn",
+                    subtitle = "Lưu cây từ kết quả nhận diện để bắt đầu chăm sóc",
+                    imagePath = null,
+                    onAdd = onIdentify
+                )
+            }
+        } else {
+            items(garden.take(5), key = { it.id }) { plant ->
+                EasyCareRow(
+                    title = plant.name,
+                    subtitle = "Tưới mỗi ${plant.waterIntervalDays} ngày · " +
+                        "bón phân mỗi ${plant.fertilizeIntervalDays} ngày",
+                    imagePath = plant.photoPath,
+                    onAdd = onGarden
+                )
+            }
+        }
+
+        item {
+            SectionHeader(
                 title = "Nhận diện gần đây",
                 actionLabel = "Xem tất cả",
                 onAction = onHistory
@@ -192,28 +350,39 @@ fun HomeScreen(
                 EmptyStateCard(
                     icon = Icons.Outlined.History,
                     title = "Chưa có lần nhận diện nào",
-                    subtitle = "Cây đầu tiên bạn nhận diện sẽ xuất hiện tại đây, kèm tên thường gọi và tên khoa học."
+                    subtitle = "Cây đầu tiên bạn nhận diện sẽ xuất hiện tại đây, " +
+                        "kèm tên thường gọi và tên khoa học."
                 )
             }
         } else {
-            items(recent, key = { it.id }) { item -> RecentRow(item) }
-        }
-
-        item { SectionHeader(title = "Khám phá nhanh") }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                QuickCard(
-                    Icons.Outlined.Yard, "My Garden", "Cây đang chăm sóc",
-                    Modifier.weight(1f), onGarden
-                )
-                QuickCard(
-                    Icons.Outlined.WaterDrop, "Plant Care", "Lịch tưới & bón phân",
-                    Modifier.weight(1f), onGarden
-                )
-                QuickCard(
-                    Icons.Outlined.HealthAndSafety, "Disease Check", "Kiểm tra lá cây",
-                    Modifier.weight(1f), onDiagnosis
-                )
+            items(recent, key = { it.id }) { item ->
+                Card(
+                    onClick = onHistory,
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    )
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            item.topCommonName ?: item.topScientificName,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            item.topScientificName,
+                            style = ScientificNameStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "Độ tin cậy ${(item.confidence * 100).toInt()}% · ${item.provider}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
         }
     }
@@ -228,66 +397,91 @@ fun HomeScreen(
             onDismiss = { showNotifications = false }
         )
     }
-}
-
-@Composable
-private fun RecentRow(item: IdentificationEntity) {
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Text(
-                item.topCommonName ?: item.topScientificName,
-                style = MaterialTheme.typography.titleMedium
-            )
-            Text(
-                item.topScientificName,
-                style = ScientificNameStyle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-                    .format(Date(item.createdAt)) +
-                    " · ${(item.confidence * 100).toInt()}% · ${item.provider}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+    if (showAiChatSoon) {
+        InfoDialog(
+            title = "AI Chat — Sắp có",
+            body = "Trò chuyện với AI về cây chưa được triển khai. Hiện bạn có thể " +
+                "nhận diện cây, tra bách khoa GBIF và quản lý vườn chăm sóc.",
+            onDismiss = { showAiChatSoon = false }
+        )
     }
 }
 
 @Composable
-private fun QuickCard(
-    icon: ImageVector,
+private fun EasyCareRow(
     title: String,
     subtitle: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
+    imagePath: String?,
+    onAdd: () -> Unit
 ) {
     Card(
-        onClick = onClick,
-        modifier = modifier,
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp, MaterialTheme.colorScheme.outline
+        )
     ) {
-        Column(
-            Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Row(
+            Modifier.fillMaxWidth().padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Icon(
-                icon, contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp)
-            )
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (!imagePath.isNullOrBlank()) {
+                coil.compose.AsyncImage(
+                    model = java.io.File(imagePath),
+                    contentDescription = title,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.size(52.dp).clip(RoundedCornerShape(14.dp))
+                )
+            } else {
+                BotanicalArt(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            OutlinedIconButton(onClick = onAdd, shape = CircleShape) {
+                Icon(
+                    Icons.Outlined.Add,
+                    contentDescription = "Thêm / mở vườn",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
         }
     }
 }
+
+/** Care metrics are unknown until a real care-data source exists. */
+private fun unknownCareMetrics(): List<CareMetric> = listOf(
+    CareMetric(Icons.Outlined.WaterDrop, "—", "Nước"),
+    CareMetric(Icons.Outlined.WbSunny, "—", "Ánh sáng"),
+    CareMetric(Icons.Outlined.Thermostat, "—", "Nhiệt độ")
+)
+
+private fun FavoriteEntity.toDiscoverItem(): DiscoverItem = DiscoverItem(
+    key = "fav:$scientificName",
+    title = commonName ?: scientificName,
+    subtitle = scientificName,
+    imagePath = null,
+    isFavorite = true,
+    scientificName = scientificName,
+    commonName = commonName,
+    family = family,
+    gbifKey = gbifKey
+)
+
+private fun IdentificationEntity.toDiscoverItem(): DiscoverItem = DiscoverItem(
+    key = "id:$id",
+    title = topCommonName ?: topScientificName,
+    subtitle = topScientificName,
+    imagePath = imagePath,
+    isFavorite = false,
+    scientificName = topScientificName,
+    commonName = topCommonName,
+    family = family,
+    gbifKey = null
+)

@@ -2,9 +2,39 @@
 
 PlantAI is an open-source Android plant companion, built with Kotlin and Jetpack Compose. The long-term product scope includes plant identification, plant disease triage, a Vietnamese plant encyclopedia, personal garden, care reminders, exploration, and hybrid offline/online AI.
 
-## Current status: Alpha — M2 identification
+## Current status: Alpha
 
-This repository currently contains the Android application foundation and the redesigned iOS-inspired botanical Compose UI (light/dark design system, five tabs: Home, Identify, My Garden, Explore, Settings; theme, components and screens split into `ui/theme`, `ui/components` and `ui/screens`), the Gradle dependency catalog, and GitHub Actions build workflows. Screens show honest empty states where data/AI are not connected yet; botanical placeholder artwork is vector-drawn until licensed plant photography is available. Room persistence (identification history, favorites, My Garden plants and care tasks), DataStore settings and Keystore-encrypted storage of the user-entered Pl@ntNet API key are implemented (M1). CameraX capture, Photo Picker, EXIF/resize/JPEG processing and real Pl@ntNet identification are implemented (M2). Identification is hybrid: a user-entered API key (Keystore-encrypted, direct Pl@ntNet calls) or a Cloudflare Worker proxy holding the default key server-side (`worker/plantnet-proxy/`, source included, **not deployed yet** — until it is deployed and its URL configured, users without their own key are told the default server is not ready). GBIF networking, offline inference, disease models, care notifications and backup are later milestones and are **not yet implemented**.
+Implemented in the staged source: iOS-style white/mint UI with pastel
+action tiles, Discover plant cards, floating pill bottom navigation with a
+raised center scan button, camera screen with scan-corner frame and
+Identify / Plant Care / Diagnose segmented control, species Details screen
+and first-launch onboarding (shown once, flag in DataStore, skippable and
+replayable from Settings). Feature packages (`home`, `identification`,
+`diagnosis`, `encyclopedia`, `garden`, `care`, `history`, `settings`,
+`onboarding`, `update`) sit on `data` / `network` / `ai` layers: Room
+(identification history, favorites, My Garden, care tasks), DataStore
+settings, Keystore-encrypted user Pl@ntNet API key, CameraX + Photo Picker
+with EXIF/resize, Pl@ntNet identification (user key direct, or the default
+Cloudflare Worker proxy in `worker/plantnet-proxy/` once deployed), GBIF
+taxonomy search/detail/synonyms, LiteRT model manager with SHA-256
+verification, disease triage that abstains without a real model,
+WorkManager care reminders and JSON backup/restore. Screens show honest
+empty states; no fake plants, care metrics or AI results, and no
+unlicensed photography (vector placeholder artwork only).
+
+## Signing and in-app updates
+
+Debug and release builds are signed with one **fixed key** whenever the
+`RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWORD` / `RELEASE_KEY_ALIAS` /
+`RELEASE_KEY_PASSWORD` environment variables are present (CI decodes the
+`ANDROID_KEYSTORE_BASE64` secret to a temp file), so every new build
+installs directly over the previous one without uninstalling. The debug
+build deliberately has no `applicationIdSuffix`. `versionCode` must
+increase monotonically with every published build. The app also
+self-updates from GitHub Releases (`releases/latest`): it downloads the
+`.apk` asset, verifies SHA-256 when a checksum asset is present, and opens
+the system installer. See `docs/RELEASE.md` for the full signing, release
+and update procedure. Keystores, passwords and API keys are never committed.
 
 ## Requirements
 
@@ -26,17 +56,20 @@ APK output: `app/build/outputs/apk/debug/`.
 - UI: Jetpack Compose + Material 3
 - App structure: feature-oriented packages, MVVM and Clean Architecture boundaries
 - Local data: Room + DataStore with feature packages (`feature/home`, `feature/identification`, `feature/diagnosis`, `feature/encyclopedia`, `feature/garden`, `feature/care`, `feature/history`, `feature/settings`) plus `data`, `network` and `ai` layers
-- Camera: CameraX preview/capture + Android Photo Picker, EXIF orientation, resize to 1280 px, JPEG compression
-- AI runtime: LiteRT (dependency staged; no model weights included)
-- Online plant identification: Pl@ntNet adapter (multipart, organ selection, timeout/offline/429/invalid-key handling); hybrid key architecture — user key direct or Worker proxy (`worker/plantnet-proxy/`)
-- Taxonomy: GBIF-backed lookup (integration pending)
+- Camera: CameraX capture + Photo Picker, EXIF-aware resize/compression
+- AI runtime: LiteRT model manager (on-demand download, SHA-256, license; no model weights included)
+- Online plant identification: Pl@ntNet (user key encrypted with Android Keystore, or default Worker proxy)
+- Taxonomy: GBIF-backed lookup (Backbone dataset pinned, synonyms, vernacular names)
 
 ## GitHub Actions
 
-- `android-ci.yml`: debug build on source changes; ignores documentation-only changes.
-- `release.yml`: release build on `v*` tags or manual dispatch. It publishes an unsigned release APK at this stage. Signing is deliberately not enabled until the owner adds a stable keystore through GitHub Actions secrets.
+- `android-ci.yml`: lint, unit tests and signed debug build on source changes; ignores documentation-only changes.
+- `release.yml`: signed release build on `v*` tags or manual dispatch, publishing the APK plus `SHA256SUMS.txt` to the GitHub Release for in-app self-update.
 
-The release workflow does not delete prior artifacts yet. A safe artifact-pruning job will be added only after successful upload and verification, with safeguards to preserve GitHub Releases and tags.
+Signing secrets (`ANDROID_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`,
+`RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`) are supplied through GitHub
+Actions secrets only. Artifact pruning keeps only the newest CI artifact
+after a successful upload and never deletes GitHub Releases or tags.
 
 ## Security and privacy
 

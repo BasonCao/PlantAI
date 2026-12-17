@@ -17,7 +17,9 @@ data class AppSettings(
     val hasPlantNetKey: Boolean = false,
     val modelManifestUrl: String = "",
     val careNotifications: Boolean = true,
-    val plantNetProxyUrl: String = ""
+    val plantNetProxyUrl: String = "",
+    /** null while DataStore has not loaded yet (avoids flashing onboarding). */
+    val onboardingDone: Boolean? = null
 )
 
 class SettingsStore(private val context: Context) {
@@ -27,6 +29,7 @@ class SettingsStore(private val context: Context) {
         val MANIFEST_URL = stringPreferencesKey("model_manifest_url")
         val CARE_NOTIFICATIONS = booleanPreferencesKey("care_notifications")
         val PROXY_URL = stringPreferencesKey("plantnet_proxy_url")
+        val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -35,7 +38,8 @@ class SettingsStore(private val context: Context) {
             hasPlantNetKey = !prefs[Keys.PLANTNET_KEY].isNullOrBlank(),
             modelManifestUrl = prefs[Keys.MANIFEST_URL] ?: "",
             careNotifications = prefs[Keys.CARE_NOTIFICATIONS] ?: true,
-            plantNetProxyUrl = prefs[Keys.PROXY_URL] ?: com.basoncao.plantai.BuildConfig.PLANTNET_PROXY_URL
+            plantNetProxyUrl = prefs[Keys.PROXY_URL] ?: com.basoncao.plantai.BuildConfig.PLANTNET_PROXY_URL,
+            onboardingDone = prefs[Keys.ONBOARDING_DONE] ?: false
         )
     }
 
@@ -69,7 +73,12 @@ class SettingsStore(private val context: Context) {
     suspend fun plantNetProxyUrl(): String =
         context.dataStore.data.first()[Keys.PROXY_URL] ?: com.basoncao.plantai.BuildConfig.PLANTNET_PROXY_URL
 
+    suspend fun setOnboardingDone(done: Boolean) {
+        context.dataStore.edit { it[Keys.ONBOARDING_DONE] = done }
+    }
+
     suspend fun setCareNotifications(enabled: Boolean) {
         context.dataStore.edit { it[Keys.CARE_NOTIFICATIONS] = enabled }
     }
 }
+

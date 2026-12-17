@@ -11,12 +11,11 @@
 - DataStore settings (theme, care notifications, model manifest URL); Pl@ntNet API key entered by the user and encrypted with Android Keystore.
 - Backup/export/import moved to M7.
 
-## M2 — Plant identification (done, alpha03)
-- CameraX preview/capture with runtime permission, Android Photo Picker.
-- Image normalization: EXIF orientation, resize to 1280 px, JPEG compression, invalid-image errors.
-- Pl@ntNet real API (multipart images+organs, timeout, offline, HTTP 429/401/403/404/400 handling), candidate list with confidence, history saving, favorite and save-to-garden.
-- Hybrid key architecture: user-entered key stored Keystore-encrypted for direct calls, or Cloudflare Worker proxy (`worker/plantnet-proxy/`) holding the default key as a server secret with daily/per-IP caps below the 500/day free quota. Worker source is in-repo but **not deployed yet**; live-testing the default path needs the owner's key set as a Worker secret.
-- GBIF taxonomy lookup follows in M3.
+## M2 — Plant identification
+- CameraX capture and Android Photo Picker.
+- Image normalization (EXIF orientation, resize, JPEG quality, blur/brightness checks).
+- Pl@ntNet provider interface; API key/config handling without embedding secrets.
+- Result provenance, provider confidence, candidate list, taxonomy lookup through GBIF.
 
 ## M3 — Offline AI
 - Model manager with manifest, version, size, SHA-256 and license metadata.

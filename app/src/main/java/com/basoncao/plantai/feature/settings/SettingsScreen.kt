@@ -23,7 +23,7 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Restore
-import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -50,10 +50,11 @@ import androidx.compose.ui.unit.dp
 import com.basoncao.plantai.BuildConfig
 import com.basoncao.plantai.data.AppSettings
 import com.basoncao.plantai.data.SettingsStore
-import com.basoncao.plantai.ui.components.ComingSoonTag
 import com.basoncao.plantai.ui.components.InfoDialog
 import com.basoncao.plantai.ui.components.ScreenTitle
 import com.basoncao.plantai.ui.components.SectionHeader
+import com.basoncao.plantai.feature.update.UpdateController
+import com.basoncao.plantai.feature.update.UpdateSection
 import kotlinx.coroutines.launch
 
 private data class DialogContent(val title: String, val body: String)
@@ -65,6 +66,8 @@ fun SettingsScreen(
     darkTheme: Boolean,
     onDarkThemeChange: (Boolean) -> Unit,
     onHistory: () -> Unit,
+    updateController: UpdateController? = null,
+    onReplayOnboarding: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val settings by settingsStore.settings.collectAsState(initial = AppSettings())
@@ -77,7 +80,54 @@ fun SettingsScreen(
     val notificationPermission = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { }
+    val backupManager = remember { com.basoncao.plantai.data.BackupManager(repository) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var backupMessage by remember { mutableStateOf<String?>(null) }
+    val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching {
+                    val text = backupManager.exportJson(
+                        repository.identificationsSnapshot(),
+                        repository.gardenSnapshot(),
+                        repository.favoritesSnapshot()
+                    )
+                    context.contentResolver.openOutputStream(uri)?.use {
+                        it.write(text.toByteArray(Charsets.UTF_8))
+                    } ?: error("Không mở được file đích.")
+                }.onSuccess {
+                    backupMessage = "Đã xuất bản sao lưu JSON (không kèm API key)."
+                }.onFailure {
+                    backupMessage = "Sao lưu thất bại: ${it.message ?: "lỗi không rõ"}"
+                }
+            }
+        }
+    }
+    val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching {
+                    val text = context.contentResolver.openInputStream(uri)
+                        ?.use { it.readBytes().toString(Charsets.UTF_8) }
+                        ?: error("Không đọc được file sao lưu.")
+                    backupManager.importJson(text)
+                }.onSuccess { (ids, plants, favs) ->
+                    backupMessage =
+                        "Đã khôi phục: $ids lịch sử, $plants cây vườn, $favs yêu thích."
+                }.onFailure {
+                    backupMessage = "Khôi phục thất bại: ${it.message ?: "lỗi không rõ"}"
+                }
+            }
+        }
+    }
     fun setCareNotifications(enabled: Boolean) {
+        if (enabled && android.os.Build.VERSION.SDK_INT >= 33) {
+            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
         scope.launch { settingsStore.setCareNotifications(enabled) }
     }
 
@@ -177,12 +227,12 @@ fun SettingsScreen(
                                     keyInput = ""
                                 }
                             },
-                            shape = RoundedCornerShape(14.dp)
+                            shape = RoundedCornerShape(999.dp)
                         ) { Text("Lưu key") }
                         if (settings.hasPlantNetKey) {
                             OutlinedButton(
                                 onClick = { scope.launch { settingsStore.setPlantNetKey("") } },
-                                shape = RoundedCornerShape(14.dp)
+                                shape = RoundedCornerShape(999.dp)
                             ) { Text("Xóa key") }
                         }
                     }
@@ -197,7 +247,7 @@ fun SettingsScreen(
                         onClick = {
                             scope.launch { settingsStore.setPlantNetProxyUrl(proxyInput) }
                         },
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(999.dp)
                     ) { Text("Lưu URL máy chủ") }
                     Text(
                         "Nếu chưa nhập key riêng, PlantAI gọi qua máy chủ mặc định này (key nằm phía máy chủ). Máy chủ chưa triển khai thì hãy nhập key riêng. Tạo key miễn phí tại my.plantnet.org; key chỉ nằm trên thiết bị của bạn, không đưa vào mã nguồn hay bản sao lưu.",
@@ -209,27 +259,7 @@ fun SettingsScreen(
         }
 
         item { SectionHeader(title = "AI & Models") }
-        item {
-            Card(
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
-            ) {
-                Column(
-                    Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text("Model AI offline", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Chưa tải model nào. Model sẽ tải theo yêu cầu từ manifest, kiểm tra SHA-256 và giấy phép.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    ComingSoonTag()
-                }
-            }
-        }
+        item { com.basoncao.plantai.ai.ModelManagerSection(settingsStore) }
 
         item { SectionHeader(title = "Data") }
         item {
@@ -241,23 +271,37 @@ fun SettingsScreen(
                 Divider()
                 SettingRow(
                     Icons.Outlined.Backup, "Sao lưu dữ liệu",
-"Xuất JSON vườn cây, lịch sử và yêu thích (không kèm API key)",
-                    trailing = { ComingSoonTag() }
+                    backupMessage ?: "Xuất JSON vườn cây, lịch sử và yêu thích (không kèm API key)",
+                    onClick = { exportLauncher.launch("plantai-backup.json") }
                 )
                 Divider()
                 SettingRow(
                     Icons.Outlined.Restore, "Khôi phục dữ liệu",
-"Nhập và gộp từ bản sao lưu JSON",
-                    trailing = { ComingSoonTag() }
+                    "Nhập và gộp từ bản sao lưu JSON",
+                    onClick = {
+                        importLauncher.launch(arrayOf("application/json", "text/plain"))
+                    }
                 )
             }
+        }
+
+        item { SectionHeader(title = "Cập nhật") }
+        if (updateController != null) {
+            item { UpdateSection(controller = updateController, scope = scope) }
         }
 
         item { SectionHeader(title = "About") }
         item {
             SettingsGroup {
                 SettingRow(
-                    Icons.Outlined.Info, "Phiên bản ứng dụng", BuildConfig.VERSION_NAME
+                    Icons.Outlined.Info, "Phiên bản ứng dụng",
+                    "${BuildConfig.VERSION_NAME} (versionCode ${BuildConfig.VERSION_CODE})"
+                )
+                Divider()
+                SettingRow(
+                    Icons.Outlined.PlayCircleOutline, "Xem lại giới thiệu",
+                    "Màn chào Plant identification / care / disease check",
+                    onClick = onReplayOnboarding
                 )
                 Divider()
                 SettingRow(

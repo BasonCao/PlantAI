@@ -17,22 +17,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF286B4F),
+    primary = Color(0xFF2E9E5B),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFDCEBDD),
+    primaryContainer = Color(0xFFDFF2E4),
     onPrimaryContainer = Color(0xFF173D2C),
-    secondary = Color(0xFF8FAF99),
+    secondary = Color(0xFF5FA877),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFDCEBDD),
+    secondaryContainer = Color(0xFFE3F1E6),
     onSecondaryContainer = Color(0xFF24402F),
-    background = Color(0xFFF7F8F3),
+    background = Color(0xFFFCFEFC),
     onBackground = Color(0xFF1E2922),
     surface = Color(0xFFFFFFFF),
     onSurface = Color(0xFF1E2922),
-    surfaceVariant = Color(0xFFDCEBDD),
-    onSurfaceVariant = Color(0xFF78847B),
-    outline = Color(0xFFE8ECE7),
-    outlineVariant = Color(0xFFE8ECE7)
+    surfaceVariant = Color(0xFFEAF5EC),
+    onSurfaceVariant = Color(0xFF7A8A7E),
+    outline = Color(0xFFE2EDE4),
+    outlineVariant = Color(0xFFE9F1EA),
+    tertiary = Color(0xFF21665A),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFDCEFE6),
+    onTertiaryContainer = Color(0xFF174A40),
+    error = Color(0xFFC2453D)
 )
 
 private val DarkColors = darkColorScheme(
@@ -133,4 +138,24 @@ fun PlantAITheme(
         shapes = PlantShapes,
         content = content
     )
+}
+
+/**
+ * Pastel accents from the iOS-style reference design. The light pastel
+ * containers keep dark tinted content, so the same pairs stay readable
+ * on both the light and dark themes.
+ */
+object PlantPastel {
+    val YellowContainer = Color(0xFFFDF6E3)
+    val YellowTint = Color(0xFFB8860B)
+    val GreenContainer = Color(0xFFEEF7E9)
+    val GreenTint = Color(0xFF4E8F35)
+    val PinkContainer = Color(0xFFFDEEEE)
+    val PinkTint = Color(0xFFD96A5A)
+    val BlueContainer = Color(0xFFE9F4FB)
+    val BlueTint = Color(0xFF3D8BC2)
+    val Mint = Color(0xFFEAF5EC)
+    val Teal = Color(0xFF21665A)
+    val ScanOrange = Color(0xFFEF8F3C)
+    val Heart = Color(0xFFF26D6D)
 }
