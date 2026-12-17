@@ -2,6 +2,7 @@ package com.basoncao.plantai.ui.components
 
 import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -174,6 +175,10 @@ fun PhotoViewerDialog(
     }
 }
 
+// transformable's canPan arbitration parameter is still experimental
+// in Compose Foundation; opt in at this composable only, the sole
+// call site, rather than for the whole file/app.
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ZoomablePhoto(
     photo: ViewerPhoto,
