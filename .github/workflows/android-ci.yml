@@ -9,6 +9,7 @@ on:
     paths-ignore: ['**.md', 'docs/**', '.gitignore']
 permissions:
   contents: read
+  actions: write
 concurrency:
   group: plantai-ci-${{ github.ref }}
   cancel-in-progress: true
@@ -16,6 +17,10 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+      RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+      RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -25,11 +30,26 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+      - name: Decode fixed signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_KEYSTORE_BASE64"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/plantai.keystore"
+          echo "RELEASE_STORE_FILE=$RUNNER_TEMP/plantai.keystore" >> "$GITHUB_ENV"
+      - name: Lint, unit tests and signed debug APK
+        run: gradle --no-daemon lint test assembleDebug compileDebugAndroidTest
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: PlantAI-latest-debug
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 30
+      - name: Prune older CI artifacts
+        if: success() && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${{ github.repository }}/actions/artifacts?per_page=100" --jq '.artifacts[] | select(.name=="PlantAI-latest-debug") | .id' | tail -n +2 | while read -r id; do gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" || true; done
