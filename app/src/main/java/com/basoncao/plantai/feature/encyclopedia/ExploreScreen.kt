@@ -36,6 +36,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
 import androidx.compose.ui.unit.dp
 import com.basoncao.plantai.data.GardenPlantEntity
 import com.basoncao.plantai.data.PlantRepository
@@ -82,6 +85,9 @@ import com.basoncao.plantai.network.WikipediaRepository
 import com.basoncao.plantai.ui.components.ApiKeyLinks
 import com.basoncao.plantai.ui.components.BotanicalArt
 import com.basoncao.plantai.ui.components.openExternalUrl
+import com.basoncao.plantai.ui.components.PhotoViewerDialog
+import com.basoncao.plantai.ui.components.ViewerPhoto
+import com.basoncao.plantai.ui.components.plantImageRequest
 import com.basoncao.plantai.ui.components.CareMetric
 import com.basoncao.plantai.ui.components.CareMetricRow
 import com.basoncao.plantai.ui.components.ChipRow
@@ -765,6 +771,39 @@ private fun SpeciesDetailScreen(
     }
     val wikiInfo = (wiki as? WikipediaOutcome.Found)?.info
     val heroPhoto = wikiInfo?.photo
+    var menuExpanded by remember(species.displayName) { mutableStateOf(false) }
+    var viewerIndex by remember(species.displayName) {
+        mutableStateOf<Int?>(null)
+    }
+    var heroLoadFailed by remember(species.displayName) {
+        mutableStateOf(false)
+    }
+    // All viewable photos: Commons hero first, then iNaturalist gallery.
+    val viewerPhotos = buildList {
+        heroPhoto?.let {
+            add(
+                ViewerPhoto(
+                    imageUrl = it.imageUrl,
+                    attribution = it.attribution,
+                    sourceLabel = "Wikimedia Commons",
+                    sourceUrl = it.filePageUrl
+                )
+            )
+        }
+        (inat as? InatOutcome.Found)?.photos.orEmpty().forEach { photo ->
+            add(
+                ViewerPhoto(
+                    imageUrl = photo.imageUrl,
+                    attribution = "${photo.attribution} · ${photo.license} · iNaturalist",
+                    sourceLabel = "iNaturalist",
+                    sourceUrl = photo.observationUrl
+                )
+            )
+        }
+    }
+    val heroViewerIndex = if (heroPhoto != null) 0 else null
+    fun galleryViewerIndex(photoIndex: Int): Int =
+        photoIndex + if (heroPhoto != null) 1 else 0
     // Gemini translation of the English Wikipedia extract. The result
     // itself is cached in GeminiTranslator, so fold/unfold and coming
     // back to this species do not spend quota again.
@@ -948,11 +987,85 @@ private fun SpeciesDetailScreen(
                     onClick = onBack
                 )
                 Text("Details", style = MaterialTheme.typography.titleLarge)
-                CircleIconButton(
-                    icon = Icons.Outlined.MoreVert,
-                    contentDescription = "Yêu thích",
-                    onClick = { onToggleFavorite(!isFavorite) }
-                )
+                Box {
+                    CircleIconButton(
+                        icon = Icons.Outlined.MoreVert,
+                        contentDescription = "Tùy chọn loài",
+                        onClick = { menuExpanded = true }
+                    )
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Chia sẻ loài") },
+                            onClick = {
+                                menuExpanded = false
+                                val shareText = buildString {
+                                    append(
+                                        detail.vernacularNames
+                                            .firstOrNull()?.vernacularName
+                                            ?: species.displayName
+                                    )
+                                    append(" (")
+                                    append(
+                                        species.scientificName
+                                            .ifBlank { species.displayName }
+                                    )
+                                    append(")")
+                                    wikiInfo?.articleUrl?.let {
+                                        append("\nWikipedia: ").append(it)
+                                    }
+                                    species.id?.let {
+                                        append("\nGBIF: https://www.gbif.org/species/")
+                                            .append(it)
+                                    }
+                                }
+                                runCatching {
+                                    context.startActivity(
+                                        Intent.createChooser(
+                                            Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(
+                                                    Intent.EXTRA_TEXT, shareText
+                                                )
+                                            },
+                                            "Chia sẻ loài"
+                                        )
+                                    )
+                                }
+                            }
+                        )
+                        if (wikiInfo != null) {
+                            DropdownMenuItem(
+                                text = { Text("Mở bài Wikipedia") },
+                                onClick = {
+                                    menuExpanded = false
+                                    openUrl(wikiInfo.articleUrl)
+                                }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    if (isFavorite) "Bỏ yêu thích"
+                                    else "Thêm vào yêu thích"
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onToggleFavorite(!isFavorite)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Thêm vào vườn") },
+                            onClick = {
+                                menuExpanded = false
+                                onAddToGarden()
+                            }
+                        )
+                    }
+                }
             }
         }
         item {
@@ -964,12 +1077,39 @@ private fun SpeciesDetailScreen(
                         .clip(RoundedCornerShape(24.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                 ) {
-                    if (heroPhoto != null) {
-                        AsyncImage(
-                            model = heroPhoto.imageUrl,
+                    if (heroPhoto != null && !heroLoadFailed) {
+                        SubcomposeAsyncImage(
+                            model = plantImageRequest(
+                                context, heroPhoto.imageUrl
+                            ),
                             contentDescription = species.displayName,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier.fillMaxSize().clickable {
+                                viewerIndex = heroViewerIndex
+                            },
+                            loading = {
+                                Box(
+                                    Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    BotanicalArt(Modifier.fillMaxSize())
+                                    CircularProgressIndicator(
+                                        Modifier.size(28.dp)
+                                    )
+                                }
+                            },
+                            error = {
+                                LaunchedEffect(heroPhoto.imageUrl) {
+                                    com.basoncao.plantai.data.ErrorLog
+                                        .logEvent(
+                                            "Ảnh hero Commons",
+                                            "Không tải được ảnh loài " +
+                                                species.displayName
+                                        )
+                                    heroLoadFailed = true
+                                }
+                                BotanicalArt(Modifier.fillMaxSize())
+                            }
                         )
                     } else {
                         BotanicalArt(Modifier.fillMaxSize())
@@ -981,9 +1121,19 @@ private fun SpeciesDetailScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.clickable {
-                            openUrl(heroPhoto.filePageUrl)
+                            viewerIndex = heroViewerIndex
                         }
                     )
+                    if (heroLoadFailed) {
+                        Text(
+                            "Ảnh thật chưa tải được (kiểm tra kết nối); " +
+                                "hình trên là minh họa vector. Bấm ghi " +
+                                "công để xem ảnh trong app.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -1111,16 +1261,18 @@ private fun SpeciesDetailScreen(
                         )
                     }
                     inatPhotos.isNotEmpty() -> {
-                        inatPhotos.chunked(3).forEach { rowPhotos ->
+                        inatPhotos.chunked(3).forEachIndexed { rowIndex, rowPhotos ->
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                rowPhotos.forEach { photo ->
+                                rowPhotos.forEachIndexed { colIndex, photo ->
                                     Column(
                                         Modifier.weight(1f),
                                         verticalArrangement =
                                             Arrangement.spacedBy(4.dp)
                                     ) {
                                         AsyncImage(
-                                            model = photo.imageUrl,
+                                            model = plantImageRequest(
+                                                context, photo.imageUrl
+                                            ),
                                             contentDescription =
                                                 species.displayName,
                                             contentScale = ContentScale.Crop,
@@ -1128,7 +1280,11 @@ private fun SpeciesDetailScreen(
                                                 .height(92.dp)
                                                 .clip(RoundedCornerShape(18.dp))
                                                 .clickable {
-                                                    openUrl(photo.observationUrl)
+                                                    viewerIndex =
+                                                        galleryViewerIndex(
+                                                            rowIndex * 3 +
+                                                                colIndex
+                                                        )
                                                 }
                                         )
                                         Text(
@@ -1139,7 +1295,11 @@ private fun SpeciesDetailScreen(
                                             color = MaterialTheme.colorScheme
                                                 .onSurfaceVariant,
                                             modifier = Modifier.clickable {
-                                                openUrl(photo.observationUrl)
+                                                viewerIndex =
+                                                    galleryViewerIndex(
+                                                        rowIndex * 3 +
+                                                            colIndex
+                                                    )
                                             }
                                         )
                                     }
@@ -1152,7 +1312,7 @@ private fun SpeciesDetailScreen(
                         Text(
                             "Ảnh quan sát research-grade trên iNaturalist, " +
                                 "chỉ dùng giấy phép mở CC0/CC BY/CC BY-SA; " +
-                                "bấm ảnh để xem quan sát gốc.",
+                                "bấm ảnh để xem ngay trong app.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1211,6 +1371,17 @@ private fun SpeciesDetailScreen(
                         if (showingTranslation) {
                             Text(
                                 "Bản dịch máy bằng Gemini",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        if (!GeminiTranslation.shouldOffer(
+                                outcome.info.language
+                            )
+                        ) {
+                            Text(
+                                "Mô tả đã là tiếng Việt (Wikipedia vi), " +
+                                    "không cần dịch.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -1818,6 +1989,13 @@ private fun SpeciesDetailScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+    viewerIndex?.let { index ->
+        PhotoViewerDialog(
+            photos = viewerPhotos,
+            initialIndex = index,
+            onDismiss = { viewerIndex = null }
+        )
     }
 }
 

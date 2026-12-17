@@ -231,7 +231,8 @@ object GeminiTranslator {
                     val text = extractText(body)
                     return if (text.isNullOrBlank()) {
                         KeyResult.Fatal(
-                            "Gemini không trả về bản dịch. Thử lại sau."
+                            "Gemini không trả về bản dịch. Thử lại sau.",
+                            KeyStatusKind.SERVER
                         )
                     } else {
                         KeyResult.Success(text.trim())
