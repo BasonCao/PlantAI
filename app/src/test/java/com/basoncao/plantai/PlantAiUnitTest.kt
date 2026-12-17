@@ -17,7 +17,11 @@ import com.basoncao.plantai.network.GeminiTranslation
 import com.basoncao.plantai.network.InatLicenses
 import com.basoncao.plantai.network.PerenualCare
 import com.basoncao.plantai.network.PlantNetResponse
+import com.basoncao.plantai.network.PlantNetService
 import com.basoncao.plantai.network.WikipediaText
+import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import okhttp3.MediaType.Companion.toMediaType
+import retrofit2.Retrofit
 import org.junit.Assert.assertFalse
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -85,6 +89,21 @@ class PlantAiUnitTest {
         assertEquals("Monstera deliciosa", parsed.results[0].species.scientificNameWithoutAuthor)
         assertEquals("Araceae", parsed.results[0].species.family.scientificNameWithoutAuthor)
         assertEquals(499, parsed.remainingIdentificationRequests)
+    }
+
+    @Test
+    fun plantNetServiceAnnotationsAreValid() {
+        // validateEagerly parses every method annotation at create() time,
+        // so a malformed @Part (e.g. unnamed RequestBody list, the alpha09
+        // identification crash) fails here in CI instead of on device.
+        // No network call is made.
+        val service = Retrofit.Builder()
+            .baseUrl("https://my-api.plantnet.org/")
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .validateEagerly(true)
+            .build()
+            .create(PlantNetService::class.java)
+        assertNotNull(service)
     }
 
     @Test

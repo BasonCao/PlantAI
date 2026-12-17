@@ -62,7 +62,7 @@ interface PlantNetService {
         @Query("include-related-images") includeRelatedImages: Boolean,
         @Query("nb-results") nbResults: Int,
         @Part images: List<@JvmSuppressWildcards MultipartBody.Part>,
-        @Part organs: List<@JvmSuppressWildcards RequestBody>
+        @Part("organs") organs: List<@JvmSuppressWildcards RequestBody>
     ): Response<PlantNetResponse>
 
     /** Cloudflare Worker proxy holding the default key server-side. */
@@ -71,7 +71,7 @@ interface PlantNetService {
     suspend fun identifyViaProxy(
         @Url url: String,
         @Part images: List<@JvmSuppressWildcards MultipartBody.Part>,
-        @Part organs: List<@JvmSuppressWildcards RequestBody>
+        @Part("organs") organs: List<@JvmSuppressWildcards RequestBody>
     ): Response<PlantNetResponse>
 }
 
