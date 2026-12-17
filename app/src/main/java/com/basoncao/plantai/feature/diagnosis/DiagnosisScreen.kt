@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.basoncao.plantai.ui.components.EmptyStateCard
 import com.basoncao.plantai.ui.components.ScreenTitle
 
-/** Disease triage shell; the honest uncertain state lives here until M5. */
+/** Disease triage shell; honest uncertain state until a real model exists. */
 @Composable
 fun DiagnosisScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     LazyColumn(
