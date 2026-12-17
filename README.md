@@ -4,16 +4,15 @@ PlantAI is an open-source Android plant identification and care app project.
 
 ## Current status
 
-This repository currently contains the **Alpha starter source archive** only. It is a project scaffold, not a complete implementation. Plant identification providers, offline ML models, disease diagnosis, encyclopedia data, garden persistence, and care reminders are not yet fully implemented.
+Repository initialized. The Alpha starter project has been prepared locally, but its source files have not yet been uploaded in this commit. This Alpha scaffold is not a complete implementation: online plant identification, offline ML inference, disease triage, encyclopedia data, garden persistence, and care reminders remain unfinished.
 
-## Source archive
+## Planned stack
 
-Download `PlantAI-alpha-source.zip` from the repository root and extract it to obtain the starter Android project.
-
-## Build
-
-Open the extracted `PlantAI` directory in Android Studio and allow Gradle sync. Build configuration and workflows are included in the archive; the first CI run will confirm compatibility.
+- Kotlin, Jetpack Compose, Material 3
+- Android minSdk 26
+- Hybrid online/offline AI architecture
+- Room for local persistence and WorkManager for reminders
 
 ## Roadmap
 
-See `docs/ROADMAP.md` inside the source archive.
+The implementation roadmap and source archive will be added in a subsequent source upload. No APK build or CI verification is claimed at this stage.
