@@ -39,7 +39,7 @@ jobs:
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/plantai.keystore"
           echo "RELEASE_STORE_FILE=$RUNNER_TEMP/plantai.keystore" >> "$GITHUB_ENV"
       - name: Lint, unit tests and signed debug APK
-        run: gradle --no-daemon lint test assembleDebug compileDebugAndroidTest
+        run: gradle --no-daemon lint test assembleDebug :app:compileDebugAndroidTestKotlin
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
