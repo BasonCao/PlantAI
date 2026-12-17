@@ -2,9 +2,9 @@
 
 PlantAI is an open-source Android plant companion, built with Kotlin and Jetpack Compose. The long-term product scope includes plant identification, plant disease triage, a Vietnamese plant encyclopedia, personal garden, care reminders, exploration, and hybrid offline/online AI.
 
-## Current status: Alpha — M1 architecture & storage
+## Current status: Alpha — M2 identification
 
-This repository currently contains the Android application foundation and the redesigned iOS-inspired botanical Compose UI (light/dark design system, five tabs: Home, Identify, My Garden, Explore, Settings; theme, components and screens split into `ui/theme`, `ui/components` and `ui/screens`), the Gradle dependency catalog, and GitHub Actions build workflows. Screens show honest empty states where data/AI are not connected yet; botanical placeholder artwork is vector-drawn until licensed plant photography is available. Room persistence (identification history, favorites, My Garden plants and care tasks), DataStore settings and Keystore-encrypted storage of the user-entered Pl@ntNet API key are implemented (M1). Camera capture, gallery import, Pl@ntNet/GBIF networking, offline inference, disease models, care notifications and backup are later milestones and are **not yet implemented**.
+This repository currently contains the Android application foundation and the redesigned iOS-inspired botanical Compose UI (light/dark design system, five tabs: Home, Identify, My Garden, Explore, Settings; theme, components and screens split into `ui/theme`, `ui/components` and `ui/screens`), the Gradle dependency catalog, and GitHub Actions build workflows. Screens show honest empty states where data/AI are not connected yet; botanical placeholder artwork is vector-drawn until licensed plant photography is available. Room persistence (identification history, favorites, My Garden plants and care tasks), DataStore settings and Keystore-encrypted storage of the user-entered Pl@ntNet API key are implemented (M1). CameraX capture, Photo Picker, EXIF/resize/JPEG processing and real Pl@ntNet identification are implemented (M2). Identification is hybrid: a user-entered API key (Keystore-encrypted, direct Pl@ntNet calls) or a Cloudflare Worker proxy holding the default key server-side (`worker/plantnet-proxy/`, source included, **not deployed yet** — until it is deployed and its URL configured, users without their own key are told the default server is not ready). GBIF networking, offline inference, disease models, care notifications and backup are later milestones and are **not yet implemented**.
 
 ## Requirements
 
@@ -26,9 +26,9 @@ APK output: `app/build/outputs/apk/debug/`.
 - UI: Jetpack Compose + Material 3
 - App structure: feature-oriented packages, MVVM and Clean Architecture boundaries
 - Local data: Room + DataStore with feature packages (`feature/home`, `feature/identification`, `feature/diagnosis`, `feature/encyclopedia`, `feature/garden`, `feature/care`, `feature/history`, `feature/settings`) plus `data`, `network` and `ai` layers
-- Camera: CameraX (dependency staged)
+- Camera: CameraX preview/capture + Android Photo Picker, EXIF orientation, resize to 1280 px, JPEG compression
 - AI runtime: LiteRT (dependency staged; no model weights included)
-- Online plant identification: provider adapter for Pl@ntNet (integration pending)
+- Online plant identification: Pl@ntNet adapter (multipart, organ selection, timeout/offline/429/invalid-key handling); hybrid key architecture — user key direct or Worker proxy (`worker/plantnet-proxy/`)
 - Taxonomy: GBIF-backed lookup (integration pending)
 
 ## GitHub Actions

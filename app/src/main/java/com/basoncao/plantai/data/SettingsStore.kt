@@ -16,7 +16,8 @@ data class AppSettings(
     val darkTheme: Boolean? = null,
     val hasPlantNetKey: Boolean = false,
     val modelManifestUrl: String = "",
-    val careNotifications: Boolean = true
+    val careNotifications: Boolean = true,
+    val plantNetProxyUrl: String = ""
 )
 
 class SettingsStore(private val context: Context) {
@@ -25,6 +26,7 @@ class SettingsStore(private val context: Context) {
         val PLANTNET_KEY = stringPreferencesKey("plantnet_key_enc")
         val MANIFEST_URL = stringPreferencesKey("model_manifest_url")
         val CARE_NOTIFICATIONS = booleanPreferencesKey("care_notifications")
+        val PROXY_URL = stringPreferencesKey("plantnet_proxy_url")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -32,7 +34,8 @@ class SettingsStore(private val context: Context) {
             darkTheme = prefs[Keys.DARK],
             hasPlantNetKey = !prefs[Keys.PLANTNET_KEY].isNullOrBlank(),
             modelManifestUrl = prefs[Keys.MANIFEST_URL] ?: "",
-            careNotifications = prefs[Keys.CARE_NOTIFICATIONS] ?: true
+            careNotifications = prefs[Keys.CARE_NOTIFICATIONS] ?: true,
+            plantNetProxyUrl = prefs[Keys.PROXY_URL] ?: com.basoncao.plantai.BuildConfig.PLANTNET_PROXY_URL
         )
     }
 
@@ -58,6 +61,13 @@ class SettingsStore(private val context: Context) {
     suspend fun setModelManifestUrl(url: String) {
         context.dataStore.edit { it[Keys.MANIFEST_URL] = url.trim() }
     }
+
+    suspend fun setPlantNetProxyUrl(url: String) {
+        context.dataStore.edit { it[Keys.PROXY_URL] = url.trim() }
+    }
+
+    suspend fun plantNetProxyUrl(): String =
+        context.dataStore.data.first()[Keys.PROXY_URL] ?: com.basoncao.plantai.BuildConfig.PLANTNET_PROXY_URL
 
     suspend fun setCareNotifications(enabled: Boolean) {
         context.dataStore.edit { it[Keys.CARE_NOTIFICATIONS] = enabled }

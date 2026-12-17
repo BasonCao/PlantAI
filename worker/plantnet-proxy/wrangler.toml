@@ -1,0 +1,18 @@
+name = "plantai-plantnet-proxy"
+main = "index.js"
+compatibility_date = "2025-01-01"
+
+# Daily caps stay below the free Pl@ntNet quota (500/day).
+[vars]
+DAILY_CAP = "450"
+PER_IP_DAILY_CAP = "30"
+
+# Production rate limiting needs a KV namespace:
+#   wrangler kv namespace create RATE_LIMIT
+# then uncomment and fill in the id.
+# [[kv_namespaces]]
+# binding = "RATE_LIMIT"
+# id = "<kv-namespace-id>"
+
+# The API key is a secret, never committed:
+#   wrangler secret put PLANTNET_API_KEY

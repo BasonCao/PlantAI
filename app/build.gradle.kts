@@ -13,16 +13,74 @@ android {
         applicationId = "com.basoncao.plantai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.0-alpha02"
+        // versionCode MUST increase monotonically with every published
+        // build (never reuse or lower it), otherwise Android refuses to
+        // install the update over the existing app. Bump both together:
+        // alpha03 -> versionCode 3, alpha04 -> 4, ... 1.0.0 -> 100.
+        versionCode = 3
+        versionName = "1.0.0-alpha03"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Default Pl@ntNet proxy (Cloudflare Worker). Empty until deployed;
+        // can be overridden per-device in Settings.
+        buildConfigField(
+            "String", "PLANTNET_PROXY_URL",
+            "\"${project.findProperty("plantnetProxyUrl") ?: ""}\""
+        )
+    }
+    // Fixed signing key: debug and release are signed with the SAME key
+    // whenever the environment provides it, so every new build installs
+    // directly over the previous one (same applicationId, same signature,
+    // higher versionCode) without uninstalling. The keystore and passwords
+    // live outside the repo: CI decodes the ANDROID_KEYSTORE_BASE64 secret
+    // to a temp file and exports the four RELEASE_* variables below.
+    // Without them (local dev machine) debug falls back to the default
+    // debug key and release stays unsigned; an unsigned or differently
+    // signed APK must never be published as an update.
+    val releaseStoreFile = System.getenv("RELEASE_STORE_FILE")
+    val releaseStorePassword = System.getenv("RELEASE_STORE_PASSWORD")
+    val releaseKeyAlias = System.getenv("RELEASE_KEY_ALIAS")
+    val releaseKeyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+    val hasFixedSigning = !releaseStoreFile.isNullOrBlank() &&
+        !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
+    if (!hasFixedSigning) {
+        logger.warn(
+            "PlantAI: RELEASE_STORE_FILE/RELEASE_STORE_PASSWORD/" +
+                "RELEASE_KEY_ALIAS/RELEASE_KEY_PASSWORD not set; debug uses " +
+                "the default debug key and release will be UNSIGNED."
+        )
+    }
+    signingConfigs {
+        if (hasFixedSigning) {
+            create("fixed") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                // PKCS12 keystore; keep v1+v2 signatures for old devices.
+                enableV1Signing = true
+                enableV2Signing = true
+            }
+        }
     }
     buildTypes {
-        debug { applicationIdSuffix = ".debug"; versionNameSuffix = "-debug" }
+        debug {
+            // No applicationIdSuffix: debug must share the release package
+            // name so builds install over each other.
+            signingConfigs.findByName("fixed")?.let { signingConfig = it }
+        }
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfigs.findByName("fixed")?.let { signingConfig = it }
         }
+    }
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = false
+        warningsAsErrors = false
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
@@ -59,5 +117,11 @@ dependencies {
     implementation(libs.camerax.lifecycle)
     implementation(libs.camerax.view)
     implementation(libs.litert)
+    implementation(libs.androidx.exifinterface)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

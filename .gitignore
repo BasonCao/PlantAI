@@ -11,3 +11,7 @@
 *.keystore
 keystore.properties
 .env
+keystore-base64.txt
+keystore-password.txt
+*.apk
+signing/

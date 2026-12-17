@@ -1,7 +1,19 @@
 package com.basoncao.plantai.feature.identification
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,39 +23,171 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.CenterFocusStrong
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material.icons.outlined.Yard
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import coil.compose.AsyncImage
+import com.basoncao.plantai.data.GardenPlantEntity
+import com.basoncao.plantai.data.IdentificationEntity
+import com.basoncao.plantai.data.PlantRepository
+import com.basoncao.plantai.data.SettingsStore
+import com.basoncao.plantai.network.IdentifyOutcome
+import com.basoncao.plantai.network.PlantCandidate
+import com.basoncao.plantai.network.PlantNetRepository
 import com.basoncao.plantai.ui.components.BotanicalArt
 import com.basoncao.plantai.ui.components.ChipRow
-import com.basoncao.plantai.ui.components.ComingSoonTag
 import com.basoncao.plantai.ui.components.ScreenTitle
+import com.basoncao.plantai.ui.theme.ScientificNameStyle
+import kotlinx.coroutines.launch
+import java.io.File
+
+private val Organs = listOf(
+    "Lá" to "leaf",
+    "Hoa" to "flower",
+    "Quả" to "fruit",
+    "Vỏ / thân" to "bark",
+    "Toàn cây" to "auto"
+)
 
 @Composable
-fun IdentifyScreen(modifier: Modifier = Modifier) {
+fun IdentifyScreen(
+    repository: PlantRepository,
+    settingsStore: SettingsStore,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val plantNet = remember { PlantNetRepository() }
     var organIndex by rememberSaveable { mutableIntStateOf(0) }
-    val organs = listOf("Lá", "Hoa", "Quả", "Vỏ / thân", "Toàn cây")
+    var imagePath by rememberSaveable { mutableStateOf<String?>(null) }
+    var showCamera by rememberSaveable { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var processing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var candidates by remember { mutableStateOf<List<PlantCandidate>>(emptyList()) }
+    var remaining by remember { mutableStateOf<Int?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    val favorites by repository.favorites.collectAsState(initial = emptyList())
+    val favoriteNames = favorites.map { it.scientificName }.toSet()
+
+    fun acceptProcessed(file: File) {
+        imagePath = file.absolutePath
+        candidates = emptyList()
+        error = null
+        notice = null
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            processing = true
+            error = null
+            scope.launch {
+                runCatching { ImageProcessor.processUri(context, uri) }
+                    .onSuccess { acceptProcessed(it) }
+                    .onFailure {
+                        error = it.message ?: "Không xử lý được ảnh đã chọn."
+                    }
+                processing = false
+            }
+        }
+    }
+
+    val cameraPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) showCamera = true
+        else error = "PlantAI chưa được cấp quyền camera. Bạn vẫn có thể chọn ảnh từ thư viện."
+    }
+
+    fun openCamera() {
+        val granted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) showCamera = true
+        else cameraPermission.launch(Manifest.permission.CAMERA)
+    }
+
+    fun runIdentify() {
+        val path = imagePath ?: return
+        loading = true
+        error = null
+        notice = null
+        scope.launch {
+            val key = settingsStore.plantNetKey()
+            val proxyUrl = settingsStore.plantNetProxyUrl()
+            val organ = Organs[organIndex].second
+            when (val outcome = plantNet.identify(key, proxyUrl, File(path), organ)) {
+                is IdentifyOutcome.Success -> {
+                    candidates = outcome.candidates
+                    remaining = outcome.remainingRequests
+                    val top = outcome.candidates.first()
+                    val savedPath = runCatching {
+                        ImageProcessor.persistForHistory(context, File(path))
+                    }.getOrNull()
+                    repository.saveIdentification(
+                        IdentificationEntity(
+                            createdAt = System.currentTimeMillis(),
+                            organ = organ,
+                            imagePath = savedPath,
+                            topScientificName = top.scientificName,
+                            topCommonName = top.commonName,
+                            family = top.family,
+                            genus = top.genus,
+                            confidence = top.score,
+                            provider = "Pl@ntNet",
+                            candidatesJson = outcome.candidatesJson
+                        )
+                    )
+                    notice = "Đã lưu kết quả vào lịch sử nhận diện."
+                }
+                is IdentifyOutcome.Failure -> {
+                    candidates = emptyList()
+                    error = outcome.message
+                }
+            }
+            loading = false
+        }
+    }
 
     LazyColumn(
         modifier.fillMaxSize(),
@@ -58,17 +202,57 @@ fun IdentifyScreen(modifier: Modifier = Modifier) {
         }
 
         item {
-            BotanicalArt(
-                Modifier.fillMaxWidth().height(300.dp)
-                    .clip(RoundedCornerShape(24.dp))
-            )
+            when {
+                showCamera -> CameraCapture(
+                    onCaptured = { file ->
+                        showCamera = false
+                        processing = true
+                        scope.launch {
+                            runCatching { ImageProcessor.processFile(context, file) }
+                                .onSuccess { acceptProcessed(it) }
+                                .onFailure {
+                                    error = it.message ?: "Không xử lý được ảnh chụp."
+                                }
+                            processing = false
+                        }
+                    },
+                    onError = { message ->
+                        showCamera = false
+                        error = message
+                    },
+                    onCancel = { showCamera = false }
+                )
+                imagePath != null -> AsyncImage(
+                    model = File(imagePath!!),
+                    contentDescription = "Ảnh cây đã chọn",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().height(300.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                )
+                else -> BotanicalArt(
+                    Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(24.dp))
+                )
+            }
+        }
+
+        if (processing) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(
+                        "Đang xử lý ảnh (xoay theo EXIF, thu nhỏ, nén JPEG)…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
 
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Bộ phận chụp", style = MaterialTheme.typography.titleMedium)
                 ChipRow(
-                    options = organs,
+                    options = Organs.map { it.first },
                     selectedIndex = organIndex,
                     onSelect = { organIndex = it },
                     modifier = Modifier.horizontalScroll(rememberScrollState())
@@ -87,51 +271,303 @@ fun IdentifyScreen(modifier: Modifier = Modifier) {
                     Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    GuideRow(Icons.Outlined.WbSunny, "Ánh sáng tự nhiên",
-                        "Chụp ngoài trời hoặc gần cửa sổ, tránh bóng đổ gắt.")
-                    GuideRow(Icons.Outlined.CenterFocusStrong, "Một bộ phận rõ nét",
-                        "Đưa lá, hoa hoặc quả chiếm phần lớn khung hình.")
-                    GuideRow(Icons.Outlined.PhotoCamera, "Tránh nền rối",
-                        "Nền đơn giản giúp AI tách cây khỏi xung quanh tốt hơn.")
+                    GuideRow(
+                        Icons.Outlined.WbSunny, "Ánh sáng tự nhiên",
+                        "Chụp ngoài trời hoặc gần cửa sổ, tránh bóng đổ gắt."
+                    )
+                    GuideRow(
+                        Icons.Outlined.CenterFocusStrong, "Một bộ phận rõ nét",
+                        "Đưa lá, hoa hoặc quả chiếm phần lớn khung hình."
+                    )
                 }
             }
         }
 
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = { openCamera() },
+                        modifier = Modifier.weight(1f).height(54.dp),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.PhotoCamera, contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text("  Chụp ảnh")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            photoPicker.launch(
+                                PickVisualMediaRequest(
+                                    ActivityResultContracts.PickVisualMedia.ImageOnly
+                                )
+                            )
+                        },
+                        modifier = Modifier.weight(1f).height(54.dp),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.PhotoLibrary, contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text("  Thư viện")
+                    }
+                }
                 Button(
-                    onClick = {},
-                    enabled = false,
+                    onClick = { runIdentify() },
+                    enabled = imagePath != null && !loading && !processing,
                     modifier = Modifier.fillMaxWidth().height(54.dp),
                     shape = RoundedCornerShape(16.dp)
                 ) {
-                    Icon(Icons.Outlined.PhotoCamera, contentDescription = null,
-                        modifier = Modifier.size(20.dp))
-                    Text("  Chụp ảnh")
+                    if (loading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Text("  Đang hỏi Pl@ntNet…")
+                    } else {
+                        Text("Nhận diện bằng Pl@ntNet")
+                    }
                 }
+                Text(
+                    "Ảnh chỉ được gửi đi khi bạn bấm nút nhận diện: bằng API key riêng của bạn, hoặc qua máy chủ mặc định của PlantAI nếu đã triển khai.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 OutlinedButton(
-                    onClick = {},
-                    enabled = false,
-                    modifier = Modifier.fillMaxWidth().height(54.dp),
-                    shape = RoundedCornerShape(16.dp)
+                    onClick = onOpenSettings,
+                    shape = RoundedCornerShape(14.dp)
+                ) { Text("Nhập / kiểm tra API key") }
+            }
+        }
+
+        error?.let { message ->
+            item {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    )
                 ) {
-                    Icon(Icons.Outlined.PhotoLibrary, contentDescription = null,
-                        modifier = Modifier.size(20.dp))
-                    Text("  Chọn từ thư viện")
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ComingSoonTag()
                     Text(
-                        "Camera, thư viện ảnh và AI nhận diện sẽ được kết nối ở milestone tiếp theo. PlantAI không tạo kết quả giả khi chưa có dữ liệu thật.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
+                        message,
+                        Modifier.padding(18.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
             }
+        }
+        notice?.let { message ->
+            item {
+                Text(
+                    message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+        remaining?.let { left ->
+            item {
+                Text(
+                    "Lượt nhận diện Pl@ntNet còn lại hôm nay: $left",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (candidates.isNotEmpty()) {
+            item {
+                Text("Ứng viên nhận diện", style = MaterialTheme.typography.titleLarge)
+            }
+            items(candidates, key = { it.scientificName }) { candidate ->
+                val isFavorite = candidate.scientificName in favoriteNames
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    )
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    candidate.commonName ?: candidate.scientificName,
+                                    style = MaterialTheme.typography.titleLarge
+                                )
+                                Text(
+                                    candidate.scientificName, style = ScientificNameStyle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                "${(candidate.score * 100).toInt()}%",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Text(
+                            listOfNotNull(
+                                candidate.family?.let { "Họ $it" },
+                                candidate.genus?.let { "Chi $it" },
+                                candidate.gbifId?.let { "GBIF $it" }
+                            ).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        LinearProgressIndicator(
+                            progress = { candidate.score.toFloat().coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        repository.toggleFavorite(
+                                            candidate.scientificName, candidate.commonName,
+                                            candidate.family,
+                                            candidate.gbifId?.toLongOrNull(), !isFavorite
+                                        )
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Icon(
+                                    if (isFavorite) Icons.Filled.Favorite
+                                    else Icons.Outlined.FavoriteBorder,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(if (isFavorite) "  Đã yêu thích" else "  Yêu thích")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        repository.addGardenPlant(
+                                            GardenPlantEntity(
+                                                name = candidate.commonName
+                                                    ?: candidate.scientificName,
+                                                scientificName = candidate.scientificName,
+                                                addedAt = System.currentTimeMillis(),
+                                                photoPath = imagePath
+                                            )
+                                        )
+                                        notice = "Đã lưu cây vào My Garden."
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Yard, contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text("  Lưu vào vườn")
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                Text(
+                    "Độ tin cậy là điểm của Pl@ntNet, không phải xác suất tuyệt đối. Hãy đối chiếu đặc điểm cây trước khi kết luận.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CameraCapture(
+    onCaptured: (File) -> Unit,
+    onError: (String) -> Unit,
+    onCancel: () -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(
+            Modifier.fillMaxWidth().height(360.dp).clip(RoundedCornerShape(24.dp))
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    val previewView = PreviewView(ctx)
+                    val providerFuture = ProcessCameraProvider.getInstance(ctx)
+                    providerFuture.addListener({
+                        runCatching {
+                            val provider = providerFuture.get()
+                            val preview = Preview.Builder().build().also {
+                                it.setSurfaceProvider(previewView.surfaceProvider)
+                            }
+                            val capture = ImageCapture.Builder()
+                                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                                .build()
+                            imageCapture = capture
+                            provider.unbindAll()
+                            provider.bindToLifecycle(
+                                lifecycleOwner,
+                                CameraSelector.DEFAULT_BACK_CAMERA,
+                                preview,
+                                capture
+                            )
+                        }.onFailure {
+                            onError("Không mở được camera: ${it.message ?: "lỗi không rõ"}")
+                        }
+                    }, ContextCompat.getMainExecutor(ctx))
+                    previewView
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = {
+                    val capture = imageCapture
+                    if (capture == null) {
+                        onError("Camera chưa sẵn sàng, hãy thử lại.")
+                        return@Button
+                    }
+                    val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+                    val file = File(dir, "capture_${System.currentTimeMillis()}.jpg")
+                    val options = ImageCapture.OutputFileOptions.Builder(file).build()
+                    capture.takePicture(
+                        options,
+                        ContextCompat.getMainExecutor(context),
+                        object : ImageCapture.OnImageSavedCallback {
+                            override fun onImageSaved(
+                                output: ImageCapture.OutputFileResults
+                            ) = onCaptured(file)
+
+                            override fun onError(exception: ImageCaptureException) {
+                                onError(
+                                    "Chụp ảnh thất bại: " +
+                                        (exception.message ?: "lỗi camera")
+                                )
+                            }
+                        }
+                    )
+                },
+                modifier = Modifier.weight(1f).height(54.dp),
+                shape = RoundedCornerShape(16.dp)
+            ) { Text("Chụp") }
+            OutlinedButton(
+                onClick = onCancel,
+                modifier = Modifier.weight(1f).height(54.dp),
+                shape = RoundedCornerShape(16.dp)
+            ) { Text("Hủy") }
         }
     }
 }
@@ -142,8 +578,10 @@ private fun GuideRow(icon: ImageVector, title: String, subtitle: String) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Icon(icon, contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+        Icon(
+            icon, contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp)
+        )
         Column {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(

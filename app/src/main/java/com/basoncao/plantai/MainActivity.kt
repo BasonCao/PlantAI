@@ -147,11 +147,16 @@ fun PlantAiApp() {
                                     onDiagnosis = { secondary = "diagnosis" },
                                     onHistory = { secondary = "history" }
                                 )
-                                tab == 1 -> IdentifyScreen()
+                                tab == 1 -> IdentifyScreen(
+                                    repository = container.repository,
+                                    settingsStore = container.settings,
+                                    onOpenSettings = { selected = 4 }
+                                )
                                 tab == 2 -> GardenScreen(container.repository)
                                 tab == 3 -> ExploreScreen(container.repository)
                                 else -> SettingsScreen(
                                     settingsStore = container.settings,
+                                    repository = container.repository,
                                     darkTheme = darkTheme,
                                     onDarkThemeChange = { value ->
                                         scope.launch {

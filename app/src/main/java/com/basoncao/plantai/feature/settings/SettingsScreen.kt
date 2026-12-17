@@ -61,6 +61,7 @@ private data class DialogContent(val title: String, val body: String)
 @Composable
 fun SettingsScreen(
     settingsStore: SettingsStore,
+    repository: com.basoncao.plantai.data.PlantRepository,
     darkTheme: Boolean,
     onDarkThemeChange: (Boolean) -> Unit,
     onHistory: () -> Unit,
@@ -69,10 +70,16 @@ fun SettingsScreen(
     val settings by settingsStore.settings.collectAsState(initial = AppSettings())
     var dialog by remember { mutableStateOf<DialogContent?>(null) }
     var keyInput by remember { mutableStateOf("") }
-    var manifestInput by remember(settings.modelManifestUrl) {
-        mutableStateOf(settings.modelManifestUrl)
+    var proxyInput by remember(settings.plantNetProxyUrl) {
+        mutableStateOf(settings.plantNetProxyUrl)
     }
     val scope = rememberCoroutineScope()
+    val notificationPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { }
+    fun setCareNotifications(enabled: Boolean) {
+        scope.launch { settingsStore.setCareNotifications(enabled) }
+    }
 
     LazyColumn(
         modifier.fillMaxSize(),
@@ -113,9 +120,7 @@ fun SettingsScreen(
                     trailing = {
                         Switch(
                             checked = settings.careNotifications,
-                            onCheckedChange = { enabled ->
-                                scope.launch { settingsStore.setCareNotifications(enabled) }
-                            }
+                            onCheckedChange = { enabled -> setCareNotifications(enabled) }
                         )
                     }
                 )
@@ -181,8 +186,21 @@ fun SettingsScreen(
                             ) { Text("Xóa key") }
                         }
                     }
+                    OutlinedTextField(
+                        value = proxyInput,
+                        onValueChange = { proxyInput = it },
+                        label = { Text("URL máy chủ nhận diện mặc định (Worker)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch { settingsStore.setPlantNetProxyUrl(proxyInput) }
+                        },
+                        shape = RoundedCornerShape(14.dp)
+                    ) { Text("Lưu URL máy chủ") }
                     Text(
-                        "Tạo key miễn phí tại my.plantnet.org. Key chỉ nằm trên thiết bị của bạn, không đưa vào mã nguồn hay bản sao lưu.",
+                        "Nếu chưa nhập key riêng, PlantAI gọi qua máy chủ mặc định này (key nằm phía máy chủ). Máy chủ chưa triển khai thì hãy nhập key riêng. Tạo key miễn phí tại my.plantnet.org; key chỉ nằm trên thiết bị của bạn, không đưa vào mã nguồn hay bản sao lưu.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -202,39 +220,13 @@ fun SettingsScreen(
                     Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            Icons.Outlined.SmartToy, contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Column {
-                            Text(
-                                "Model AI offline",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Text(
-                                "Tải theo yêu cầu từ manifest, kiểm tra SHA-256 và giấy phép",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = manifestInput,
-                        onValueChange = { manifestInput = it },
-                        label = { Text("URL manifest model (JSON)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                    Text("Model AI offline", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Chưa tải model nào. Model sẽ tải theo yêu cầu từ manifest, kiểm tra SHA-256 và giấy phép.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Button(
-                        onClick = {
-                            scope.launch { settingsStore.setModelManifestUrl(manifestInput) }
-                        },
-                        shape = RoundedCornerShape(14.dp)
-                    ) { Text("Lưu URL manifest") }
+                    ComingSoonTag()
                 }
             }
         }
@@ -249,13 +241,13 @@ fun SettingsScreen(
                 Divider()
                 SettingRow(
                     Icons.Outlined.Backup, "Sao lưu dữ liệu",
-                    "Xuất vườn cây, lịch sử và yêu thích",
+"Xuất JSON vườn cây, lịch sử và yêu thích (không kèm API key)",
                     trailing = { ComingSoonTag() }
                 )
                 Divider()
                 SettingRow(
                     Icons.Outlined.Restore, "Khôi phục dữ liệu",
-                    "Nhập từ bản sao lưu JSON",
+"Nhập và gộp từ bản sao lưu JSON",
                     trailing = { ComingSoonTag() }
                 )
             }

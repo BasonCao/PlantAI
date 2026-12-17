@@ -6,4 +6,5 @@
         <item name="android:navigationBarColor">#F7F8F3</item>
         <item name="android:statusBarColor">#F7F8F3</item>
     </style>
+    <color name="ic_launcher_background">#DCEBDD</color>
 </resources>
