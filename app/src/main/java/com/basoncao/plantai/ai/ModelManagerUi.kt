@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -83,6 +84,71 @@ fun ModelManagerSection(settingsStore: SettingsStore) {
                 }
             }
 
+            // Default open model, ready to download without any URL setup.
+            run {
+                val entry = DefaultModels.diseaseScreening
+                val isInstalled = installed.any {
+                    it.entry.id == entry.id && it.entry.version == entry.version
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        entry.name,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        "Sàng lọc lá khỏe / có dấu hiệu bất thường ngay trên máy, " +
+                            "không cần mạng sau khi tải. Chưa xác định được tên bệnh cụ thể. " +
+                            "Huấn luyện trên PlantVillage (lá chụp nền đơn giản) nên chỉ là sàng lọc sơ bộ, " +
+                            "không thay chuyên gia.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "Dung lượng ${formatBytes(entry.sizeBytes)} · Giấy phép ${entry.license} · Nguồn Hugging Face",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (isInstalled) {
+                        Text(
+                            "Đã cài — dùng trong mục Chẩn đoán",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Button(
+                            enabled = busyId == null,
+                            onClick = {
+                                busyId = entry.id
+                                progress = 0f
+                                scope.launch {
+                                    when (val outcome = manager.download(entry) { done, total ->
+                                        progress = if (total > 0) done.toFloat() / total
+                                        else null
+                                    }) {
+                                        is ModelOutcome.Success -> {
+                                            installed = manager.installedModels()
+                                            message = "Đã cài model sàng lọc, kiểm tra SHA-256 khớp."
+                                        }
+                                        is ModelOutcome.Failure -> message = outcome.message
+                                    }
+                                    busyId = null
+                                    progress = null
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Outlined.Download, contentDescription = null)
+                            Text("  Tải model mặc định (${formatBytes(entry.sizeBytes)})")
+                        }
+                    }
+                }
+            }
+
+            var advancedOpen by rememberSaveable { mutableStateOf(false) }
+            TextButton(onClick = { advancedOpen = !advancedOpen }) {
+                Text(if (advancedOpen) "Ẩn nâng cao (manifest tùy chỉnh)" else "Nâng cao: manifest model tùy chỉnh")
+            }
+            if (advancedOpen) {
             OutlinedTextField(
                 value = manifestInput,
                 onValueChange = { manifestInput = it },
@@ -120,6 +186,8 @@ fun ModelManagerSection(settingsStore: SettingsStore) {
                     },
                     shape = RoundedCornerShape(14.dp)
                 ) { Text("Kiểm tra manifest") }
+            }
+
             }
 
             progress?.let { value ->

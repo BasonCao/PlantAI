@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -88,6 +89,15 @@ fun PhotoViewerDialog(
         initialPage = initialIndex.coerceIn(0, photos.lastIndex),
         pageCount = { photos.size }
     )
+    // Scale of the settled/current page only. Adjacent pages composed by
+    // the pager must not disable paging, so ZoomablePhoto reports its
+    // scale only while it is the current page (see below).
+    var currentPageScale by remember { mutableFloatStateOf(1f) }
+    LaunchedEffect(pagerState.currentPage) {
+        // A newly shown photo always starts unzoomed; the page itself
+        // also resets when it stops being current.
+        currentPageScale = 1f
+    }
     BackHandler { onDismiss() }
     Dialog(
         onDismissRequest = onDismiss,
@@ -98,13 +108,21 @@ fun PhotoViewerDialog(
         ) {
             HorizontalPager(
                 state = pagerState,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                // At 1x the pager owns one-finger horizontal swipes and
+                // follows the finger. Once the current photo is zoomed,
+                // paging is locked so one-finger drags pan the photo.
+                userScrollEnabled = currentPageScale <= 1f,
+                key = { page -> "$page-${photos[page].imageUrl}" }
             ) { page ->
                 ZoomablePhoto(
                     photo = photos[page],
-                    // While zoomed, horizontal drags pan the photo
-                    // instead of paging; pager scroll is handled by
-                    // the transformable gesture consuming movement.
+                    isCurrentPage = page == pagerState.currentPage,
+                    onScaleChanged = { reportedScale ->
+                        if (page == pagerState.currentPage) {
+                            currentPageScale = reportedScale
+                        }
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -157,13 +175,30 @@ fun PhotoViewerDialog(
 }
 
 @Composable
-private fun ZoomablePhoto(photo: ViewerPhoto, modifier: Modifier = Modifier) {
+private fun ZoomablePhoto(
+    photo: ViewerPhoto,
+    isCurrentPage: Boolean,
+    onScaleChanged: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
     var scale by remember(photo.imageUrl) { mutableFloatStateOf(1f) }
     var offset by remember(photo.imageUrl) { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(isCurrentPage) {
+        if (!isCurrentPage) {
+            // Leaving a photo discards its zoom, so coming back (or
+            // moving on to another photo) always starts again at 1x.
+            scale = 1f
+            offset = Offset.Zero
+        }
+    }
+    LaunchedEffect(scale, isCurrentPage) {
+        if (isCurrentPage) onScaleChanged(scale)
+    }
     val transformState = rememberTransformableState { zoomChange, panChange, _ ->
-        scale = (scale * zoomChange).coerceIn(1f, 5f)
-        offset = if (scale > 1f) offset + panChange else Offset.Zero
+        val newScale = (scale * zoomChange).coerceIn(1f, 5f)
+        scale = newScale
+        offset = if (newScale > 1f) offset + panChange else Offset.Zero
     }
     Box(modifier, contentAlignment = Alignment.Center) {
         SubcomposeAsyncImage(
@@ -177,7 +212,15 @@ private fun ZoomablePhoto(photo: ViewerPhoto, modifier: Modifier = Modifier) {
                     translationX = offset.x,
                     translationY = offset.y
                 )
-                .transformable(transformState)
+                // canPan is the Compose-supported arbitration with a
+                // scrollable parent: at 1x transformable must not start
+                // (and consume) a one-finger pan, leaving the swipe to
+                // HorizontalPager; pinch zoom still starts here. Above
+                // 1x transformable owns one-finger drags to pan.
+                .transformable(
+                    state = transformState,
+                    canPan = { scale > 1f }
+                )
                 .pointerInput(photo.imageUrl) {
                     detectTapGestures(
                         onDoubleTap = {

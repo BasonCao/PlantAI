@@ -25,6 +25,7 @@ import com.basoncao.plantai.network.PerenualCare
 import com.basoncao.plantai.network.PlantNetResponse
 import com.basoncao.plantai.network.PlantNetService
 import com.basoncao.plantai.network.WikipediaText
+import com.basoncao.plantai.ui.components.LazyKeys
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import okhttp3.MediaType.Companion.toMediaType
 import retrofit2.Retrofit
@@ -663,6 +664,48 @@ class PlantAiUnitTest {
         )
         assertTrue(
             ErrorLog.filesToDelete(files.take(2), 5, 10_000L).isEmpty()
+        )
+    }
+
+    @Test
+    fun lazyKeysNeverCollideAcrossSectionsOrDuplicates() {
+        // The alpha11 crash: garden plant id 1 and identification id 1 in
+        // the same Home LazyColumn both used raw key "1".
+        val garden = LazyKeys.unique("home-garden", listOf(1L, 2L))
+        val recent = LazyKeys.unique("home-recent", listOf(1L, 2L))
+        assertEquals(listOf("home-garden-1", "home-garden-2"), garden)
+        assertEquals(listOf("home-recent-1", "home-recent-2"), recent)
+        assertTrue((garden + recent).distinct().size == 4)
+        // Duplicate identities inside one section get occurrence suffixes.
+        assertEquals(
+            listOf(
+                "identify-candidate-Chromolaena odorata",
+                "identify-candidate-Chromolaena odorata#2",
+                "identify-candidate-Chromolaena odorata#3"
+            ),
+            LazyKeys.unique(
+                "identify-candidate",
+                List(3) { "Chromolaena odorata" }
+            )
+        )
+        // Null / blank identities stay unique too.
+        val blanks = LazyKeys.unique("explore-result", listOf(null, "", null))
+        assertEquals(blanks.distinct().size, blanks.size)
+    }
+
+    @Test
+    fun defaultModelIsPinnedAndLabelsTranslate() {
+        val entry = com.basoncao.plantai.ai.DefaultModels.diseaseScreening
+        assertEquals(64, entry.sha256.length)
+        assertTrue(entry.url.startsWith("https://huggingface.co/"))
+        assertEquals(listOf("healthy", "problem"), entry.labels)
+        assertEquals(
+            "Lá có vẻ khỏe",
+            com.basoncao.plantai.ai.DiseaseTriage.vietnameseLabel("healthy")
+        )
+        assertTrue(
+            com.basoncao.plantai.ai.DiseaseTriage.vietnameseLabel("problem")
+                .contains("chưa xác định bệnh")
         )
     }
 }

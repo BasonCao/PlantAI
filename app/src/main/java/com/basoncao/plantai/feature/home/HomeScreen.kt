@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,6 +58,7 @@ import com.basoncao.plantai.ui.components.CareMetric
 import com.basoncao.plantai.ui.components.ChipRow
 import com.basoncao.plantai.ui.components.CircleIconButton
 import com.basoncao.plantai.ui.components.EmptyStateCard
+import com.basoncao.plantai.ui.components.LazyKeys
 import com.basoncao.plantai.ui.components.InfoDialog
 import com.basoncao.plantai.ui.components.PastelActionTile
 import com.basoncao.plantai.ui.components.PlantGridCard
@@ -270,10 +271,15 @@ fun HomeScreen(
                 )
             }
             else -> {
-                items(
-                    discoverItems.chunked(2),
-                    key = { row -> row.joinToString("|") { it.key } }
-                ) { rowItems ->
+                val discoverRows = discoverItems.chunked(2)
+                val discoverKeys = LazyKeys.unique(
+                    "home-discover",
+                    discoverRows.map { row -> row.joinToString("|") { it.key } }
+                )
+                itemsIndexed(
+                    discoverRows,
+                    key = { index, _ -> discoverKeys[index] }
+                ) { _, rowItems ->
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         rowItems.forEach { item ->
                             PlantGridCard(
@@ -330,7 +336,9 @@ fun HomeScreen(
                 )
             }
         } else {
-            items(garden.take(5), key = { it.id }) { plant ->
+            val easyCarePlants = garden.take(5)
+            val easyCareKeys = LazyKeys.unique("home-garden", easyCarePlants.map { it.id })
+            itemsIndexed(easyCarePlants, key = { index, _ -> easyCareKeys[index] }) { _, plant ->
                 EasyCareRow(
                     title = plant.name,
                     subtitle = "Tưới mỗi ${plant.waterIntervalDays} ngày · " +
@@ -361,7 +369,8 @@ fun HomeScreen(
                 )
             }
         } else {
-            items(recent, key = { it.id }) { item ->
+            val recentKeys = LazyKeys.unique("home-recent", recent.map { it.id })
+            itemsIndexed(recent, key = { index, _ -> recentKeys[index] }) { _, item ->
                 Card(
                     onClick = { onOpenSpecies(item.topScientificName, null) },
                     shape = RoundedCornerShape(20.dp),

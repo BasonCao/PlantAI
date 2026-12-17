@@ -28,7 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -92,6 +92,7 @@ import com.basoncao.plantai.ui.components.openExternalUrl
 import com.basoncao.plantai.ui.components.ChipRow
 import com.basoncao.plantai.ui.components.CircleIconButton
 import com.basoncao.plantai.ui.components.InfoDialog
+import com.basoncao.plantai.ui.components.LazyKeys
 import com.basoncao.plantai.ui.components.PrimaryPillButton
 import com.basoncao.plantai.ui.components.ScanCornerFrame
 import com.basoncao.plantai.ui.components.SegmentedPill
@@ -588,7 +589,10 @@ fun IdentifyScreen(
             item {
                 Text("Ứng viên nhận diện", style = MaterialTheme.typography.titleLarge)
             }
-            items(candidates, key = { it.scientificName }) { candidate ->
+            val candidateKeys = LazyKeys.unique(
+                "identify-candidate", candidates.map { it.scientificName }
+            )
+            itemsIndexed(candidates, key = { index, _ -> candidateKeys[index] }) { _, candidate ->
                 val isFavorite = candidate.scientificName in favoriteNames
                 Card(
                     onClick = {

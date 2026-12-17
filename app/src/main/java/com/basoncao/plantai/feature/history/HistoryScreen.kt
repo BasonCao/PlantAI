@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.basoncao.plantai.data.PlantRepository
 import com.basoncao.plantai.ui.components.EmptyStateCard
+import com.basoncao.plantai.ui.components.LazyKeys
 import com.basoncao.plantai.ui.components.ScreenTitle
 import com.basoncao.plantai.ui.theme.ScientificNameStyle
 import kotlinx.coroutines.launch
@@ -75,7 +76,8 @@ fun HistoryScreen(
                 )
             }
         } else {
-            items(items, key = { it.id }) { item ->
+            val historyKeys = LazyKeys.unique("history-item", items.map { it.id })
+            itemsIndexed(items, key = { index, _ -> historyKeys[index] }) { _, item ->
                 val isFavorite = item.topScientificName in favoriteNames
                 Card(
                     shape = RoundedCornerShape(20.dp),

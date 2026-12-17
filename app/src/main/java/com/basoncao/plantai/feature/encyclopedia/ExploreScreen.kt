@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -95,6 +95,7 @@ import com.basoncao.plantai.ui.components.CircleIconButton
 import com.basoncao.plantai.ui.components.ComingSoonTag
 import com.basoncao.plantai.ui.components.PrimaryPillButton
 import com.basoncao.plantai.ui.components.EmptyStateCard
+import com.basoncao.plantai.ui.components.LazyKeys
 import com.basoncao.plantai.ui.components.PlantSearchBar
 import com.basoncao.plantai.ui.components.ScreenTitle
 import com.basoncao.plantai.ui.components.SectionHeader
@@ -566,7 +567,11 @@ fun ExploreScreen(
 
         if (results.isNotEmpty()) {
             item { SectionHeader(title = "Kết quả GBIF (${results.size})") }
-            items(results, key = { it.id ?: it.scientificName.hashCode().toLong() }) { species ->
+            val resultKeys = LazyKeys.unique(
+                "explore-result",
+                results.map { it.id?.toString() ?: it.scientificName }
+            )
+            itemsIndexed(results, key = { index, _ -> resultKeys[index] }) { _, species ->
                 SpeciesRow(
                     species = species,
                     isFavorite = species.displayName in favoriteNames,
@@ -593,7 +598,10 @@ fun ExploreScreen(
                 )
             }
         } else {
-            items(favorites, key = { it.scientificName }) { fav ->
+            val favoriteKeys = LazyKeys.unique(
+                "explore-favorite", favorites.map { it.scientificName }
+            )
+            itemsIndexed(favorites, key = { index, _ -> favoriteKeys[index] }) { _, fav ->
                 Card(
                     onClick = {
                         openDetail(
@@ -1944,7 +1952,12 @@ private fun SpeciesDetailScreen(
         }
         if (detail.synonyms.isNotEmpty()) {
             item { SectionHeader(title = "Tên đồng nghĩa (${detail.synonyms.size})") }
-            items(detail.synonyms.take(30), key = { it.id ?: it.scientificName.hashCode().toLong() }) { synonym ->
+            val shownSynonyms = detail.synonyms.take(30)
+            val synonymKeys = LazyKeys.unique(
+                "detail-synonym",
+                shownSynonyms.map { it.id?.toString() ?: it.scientificName }
+            )
+            itemsIndexed(shownSynonyms, key = { index, _ -> synonymKeys[index] }) { _, synonym ->
                 Text(
                     synonym.scientificName.ifBlank { synonym.displayName },
                     style = ScientificNameStyle,

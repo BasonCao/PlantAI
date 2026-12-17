@@ -54,6 +54,28 @@ data class ModelManifestEntry(
 @Serializable
 data class ModelManifest(val models: List<ModelManifestEntry> = emptyList())
 
+/**
+ * Default open model, verified 2026-12-17: AgriVision MobileNetV2 INT8
+ * (peachbotAI/agrivision-mobilenetv2-edge-tpu on Hugging Face), Apache-2.0,
+ * trained on PlantVillage (CC0-1.0). Binary screening only: healthy vs
+ * problem — it does NOT name a specific disease. Downloaded from the
+ * original source; SHA-256 pinned below and checked after download.
+ */
+object DefaultModels {
+    val diseaseScreening = ModelManifestEntry(
+        id = "agrivision-plant-health",
+        name = "Sàng lọc sức khỏe lá (AgriVision MobileNetV2)",
+        version = "1.0",
+        task = "disease-triage",
+        url = "https://huggingface.co/peachbotAI/agrivision-mobilenetv2-edge-tpu/resolve/main/plant_health_int8.tflite",
+        sha256 = "ad0122076ef8a3244e3cbb55e72812f839dae3ddaff7eb46f72262e3644fd1bb",
+        sizeBytes = 627400,
+        license = "Apache-2.0 (dữ liệu PlantVillage CC0-1.0)",
+        licenseUrl = "https://huggingface.co/peachbotAI/agrivision-mobilenetv2-edge-tpu",
+        labels = listOf("healthy", "problem")
+    )
+}
+
 data class InstalledModel(
     val entry: ModelManifestEntry,
     val file: File,

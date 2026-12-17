@@ -84,7 +84,7 @@ class DiseaseTriage(private val modelManager: ModelManager) {
         val model = modelManager.installedForTask("disease-triage")
             ?: return@withContext TriageOutcome.Uncertain(
                 "Chưa có model chẩn đoán bệnh tương thích trên thiết bị. " +
-                    "Hãy tải model qua Settings → AI & Models (manifest do bạn cấu hình), " +
+                    "Hãy tải model mặc định trong Settings → AI & Models, " +
                     "hoặc hỏi chuyên gia nếu cây suy yếu nhanh. PlantAI không tự tạo kết quả chẩn đoán."
             )
         if (model.entry.labels.isEmpty()) {
@@ -105,32 +105,55 @@ class DiseaseTriage(private val modelManager: ModelManager) {
 
     private fun runInference(model: InstalledModel, bitmap: Bitmap): TriageOutcome {
         Interpreter(model.file).use { interpreter ->
-            val inputShape = interpreter.getInputTensor(0).shape()
+            val inputTensor = interpreter.getInputTensor(0)
+            val inputShape = inputTensor.shape()
             // Expected NHWC: [1, height, width, 3]
             val height = inputShape.getOrElse(1) { 224 }
             val width = inputShape.getOrElse(2) { 224 }
             val resized = Bitmap.createScaledBitmap(bitmap, width, height, true)
-            val input = ByteBuffer.allocateDirect(4 * width * height * 3)
-                .order(ByteOrder.nativeOrder())
             val pixels = IntArray(width * height)
             resized.getPixels(pixels, 0, width, 0, 0, width, height)
-            for (pixel in pixels) {
-                input.putFloat(((pixel shr 16) and 0xFF) / 255f)
-                input.putFloat(((pixel shr 8) and 0xFF) / 255f)
-                input.putFloat((pixel and 0xFF) / 255f)
-            }
-            input.rewind()
             val labels = model.entry.labels
-            val output = Array(1) { FloatArray(labels.size) }
-            interpreter.run(input, output)
-            val scores = output[0]
+            val scores: FloatArray
+            if (inputTensor.dataType() == org.tensorflow.lite.DataType.UINT8) {
+                // Full-integer quantized model (e.g. AgriVision INT8):
+                // raw 0..255 pixels in, quantized scores out.
+                val input = ByteBuffer.allocateDirect(width * height * 3)
+                    .order(ByteOrder.nativeOrder())
+                for (pixel in pixels) {
+                    input.put(((pixel shr 16) and 0xFF).toByte())
+                    input.put(((pixel shr 8) and 0xFF).toByte())
+                    input.put((pixel and 0xFF).toByte())
+                }
+                input.rewind()
+                val output = Array(1) { ByteArray(labels.size) }
+                interpreter.run(input, output)
+                val outTensor = interpreter.getOutputTensor(0)
+                val scale = outTensor.quantizationParams().scale
+                val zeroPoint = outTensor.quantizationParams().zeroPoint
+                scores = FloatArray(labels.size) { i ->
+                    ((output[0][i].toInt() and 0xFF) - zeroPoint) * scale
+                }
+            } else {
+                val input = ByteBuffer.allocateDirect(4 * width * height * 3)
+                    .order(ByteOrder.nativeOrder())
+                for (pixel in pixels) {
+                    input.putFloat(((pixel shr 16) and 0xFF) / 255f)
+                    input.putFloat(((pixel shr 8) and 0xFF) / 255f)
+                    input.putFloat((pixel and 0xFF) / 255f)
+                }
+                input.rewind()
+                val output = Array(1) { FloatArray(labels.size) }
+                interpreter.run(input, output)
+                scores = output[0]
+            }
             val bestIndex = scores.indices.maxByOrNull { scores[it] } ?: -1
             if (bestIndex < 0) {
                 return TriageOutcome.Uncertain("Model không trả về kết quả.")
             }
             val confidence = scores[bestIndex].toDouble()
             val label = labels[bestIndex]
-            if (confidence < 0.5 || label.contains("unknown", ignoreCase = true) ||
+            if (confidence < 0.65 || label.contains("unknown", ignoreCase = true) ||
                 label.contains("không chắc", ignoreCase = true)
             ) {
                 return TriageOutcome.Uncertain(
@@ -139,7 +162,7 @@ class DiseaseTriage(private val modelManager: ModelManager) {
                 )
             }
             return TriageOutcome.Preliminary(
-                label = label,
+                label = vietnameseLabel(label),
                 confidence = confidence,
                 modelId = model.entry.id,
                 modelVersion = model.entry.version
@@ -165,6 +188,13 @@ class DiseaseTriage(private val modelManager: ModelManager) {
     }
 
     companion object {
+    /** Vietnamese display names for known screening labels. */
+    fun vietnameseLabel(label: String): String = when (label.lowercase()) {
+        "healthy" -> "Lá có vẻ khỏe"
+        "problem" -> "Lá có dấu hiệu bất thường (chưa xác định bệnh cụ thể)"
+        else -> label.replace('_', ' ')
+    }
+
         /** Standard deviation helper kept for calibration experiments. */
         fun stdDev(values: DoubleArray): Double {
             if (values.isEmpty()) return 0.0

@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -50,6 +50,7 @@ import com.basoncao.plantai.feature.care.CareScheduler
 import com.basoncao.plantai.ui.components.BotanicalArt
 import com.basoncao.plantai.ui.components.ChipRow
 import com.basoncao.plantai.ui.components.EmptyStateCard
+import com.basoncao.plantai.ui.components.LazyKeys
 import com.basoncao.plantai.ui.components.ScreenTitle
 import com.basoncao.plantai.ui.theme.ScientificNameStyle
 import kotlinx.coroutines.launch
@@ -163,7 +164,8 @@ fun GardenScreen(
                 }
             }
         } else {
-            items(visiblePlants, key = { it.id }) { plant ->
+            val plantKeys = LazyKeys.unique("garden-plant", visiblePlants.map { it.id })
+            itemsIndexed(visiblePlants, key = { index, _ -> plantKeys[index] }) { _, plant ->
                 PlantCard(
                     plant = plant,
                     onOpenDetail = {
