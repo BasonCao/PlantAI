@@ -17,8 +17,8 @@ android {
         // build (never reuse or lower it), otherwise Android refuses to
         // install the update over the existing app. Bump both together:
         // alpha03 -> versionCode 3, alpha04 -> 4, ... 1.0.0 -> 100.
-        versionCode = 10
-        versionName = "1.0.0-alpha10"
+        versionCode = 11
+        versionName = "1.0.0-alpha11"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Default Pl@ntNet proxy (Cloudflare Worker). Empty until deployed;
         // can be overridden per-device in Settings.

@@ -2,4 +2,6 @@
 <paths>
     <!-- Downloaded update APKs live in cacheDir/updates. -->
     <cache-path name="updates" path="updates/" />
+    <!-- Error journal export shared manually from Settings. -->
+    <files-path name="error_logs" path="error-logs/" />
 </paths>

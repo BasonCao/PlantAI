@@ -1,5 +1,6 @@
 package com.basoncao.plantai.network
 
+import com.basoncao.plantai.data.KeyStatusKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -70,13 +71,22 @@ data class PerenualGuideSection(val type: String, val description: String)
 sealed interface PerenualOutcome {
     data class Found(val info: PerenualCareInfo) : PerenualOutcome
     data object NotFound : PerenualOutcome
-    data class Failure(val message: String) : PerenualOutcome
+
+    /** [kind] is the saved key's health outcome for Settings. */
+    data class Failure(
+        val message: String,
+        val kind: KeyStatusKind = KeyStatusKind.OTHER
+    ) : PerenualOutcome
 }
 
 sealed interface PerenualGuideOutcome {
     data class Found(val sections: List<PerenualGuideSection>) :
         PerenualGuideOutcome
-    data class Failure(val message: String) : PerenualGuideOutcome
+    /** [kind] is the saved key's health outcome for Settings. */
+    data class Failure(
+        val message: String,
+        val kind: KeyStatusKind = KeyStatusKind.OTHER
+    ) : PerenualGuideOutcome
 }
 
 /** Pure logic for Perenual care data, unit-tested without network. */
@@ -198,6 +208,14 @@ object PerenualCare {
             "Máy chủ Perenual đang lỗi (HTTP $httpCode). Thử lại sau."
         else -> "Không tải được dữ liệu chăm sóc Perenual (HTTP $httpCode)."
     }
+
+    /** Key-health kind for an HTTP failure code from Perenual. */
+    fun statusKind(httpCode: Int): KeyStatusKind = when (httpCode) {
+        429 -> KeyStatusKind.RATE_LIMITED
+        401, 403 -> KeyStatusKind.INVALID
+        in 500..599 -> KeyStatusKind.SERVER
+        else -> KeyStatusKind.OTHER
+    }
 }
 
 object PerenualRepository {
@@ -310,12 +328,14 @@ object PerenualRepository {
                 else PerenualOutcome.NotFound
             } catch (e: HttpFailure) {
                 PerenualOutcome.Failure(
-                    PerenualCare.errorMessage(e.code)
+                    PerenualCare.errorMessage(e.code),
+                    PerenualCare.statusKind(e.code)
                 )
             } catch (e: IOException) {
                 PerenualOutcome.Failure(
                     "Không kết nối được tới Perenual (lỗi mạng). " +
-                        "Kiểm tra kết nối rồi thử lại."
+                        "Kiểm tra kết nối rồi thử lại.",
+                    KeyStatusKind.NETWORK
                 )
             } catch (e: Exception) {
                 PerenualOutcome.Failure(
@@ -416,7 +436,9 @@ object PerenualRepository {
                     PerenualGuideOutcome.Failure(
                         "Perenual chưa mở hướng dẫn chăm sóc chi tiết " +
                             "cho loài này trong gói hiện tại; phần dữ " +
-                            "liệu cấu trúc phía trên vẫn dùng được."
+                            "liệu cấu trúc phía trên vẫn dùng được.",
+                        // The key itself worked; the guide is gated.
+                        KeyStatusKind.OK
                     )
                 } else {
                     guideCache[speciesId] = sections
@@ -430,12 +452,20 @@ object PerenualRepository {
                             "(gói miễn phí chỉ mở mẫu một phần loài)."
                     } else {
                         PerenualCare.errorMessage(e.code)
+                    },
+                    // 403/404 here mean premium-gated guide, not a
+                    // bad key; other codes report the key's health.
+                    if (e.code == 403 || e.code == 404) {
+                        KeyStatusKind.OK
+                    } else {
+                        PerenualCare.statusKind(e.code)
                     }
                 )
             } catch (e: IOException) {
                 PerenualGuideOutcome.Failure(
                     "Không kết nối được tới Perenual (lỗi mạng). " +
-                        "Kiểm tra kết nối rồi thử lại."
+                        "Kiểm tra kết nối rồi thử lại.",
+                    KeyStatusKind.NETWORK
                 )
             } catch (e: Exception) {
                 PerenualGuideOutcome.Failure(

@@ -66,6 +66,10 @@ class UpdateController(context: Context) {
                     }
                 }
                 .onFailure { error ->
+                    com.basoncao.plantai.data.ErrorLog.logEvent(
+                        "Cập nhật",
+                        error.message ?: "Không kiểm tra được cập nhật."
+                    )
                     state = UpdateState.Error(
                         error.message ?: "Không kiểm tra được cập nhật."
                     )
@@ -93,6 +97,10 @@ class UpdateController(context: Context) {
             }.onSuccess { (file, verified) ->
                 install(release, file, verified)
             }.onFailure { error ->
+                com.basoncao.plantai.data.ErrorLog.logEvent(
+                    "Cập nhật",
+                    error.message ?: "Tải bản cập nhật thất bại."
+                )
                 state = UpdateState.Error(
                     error.message ?: "Tải bản cập nhật thất bại."
                 )
@@ -112,6 +120,10 @@ class UpdateController(context: Context) {
         state = UpdateState.ReadyToInstall(release, file, checksumVerified)
         runCatching { updater.install(file) }
             .onFailure { error ->
+                com.basoncao.plantai.data.ErrorLog.logEvent(
+                    "Cập nhật",
+                    "Không mở được trình cài đặt: ${error.message ?: "lỗi không rõ"}"
+                )
                 state = UpdateState.Error(
                     "Không mở được trình cài đặt: ${error.message ?: "lỗi không rõ"}"
                 )

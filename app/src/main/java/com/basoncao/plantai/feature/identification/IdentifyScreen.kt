@@ -141,6 +141,7 @@ fun IdentifyScreen(
     onGarden: () -> Unit = {},
     onDiagnosis: () -> Unit = {},
     onChildBackStateChange: (Boolean) -> Unit = {},
+    onOpenSpecies: (String?, Long?) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -215,12 +216,51 @@ fun IdentifyScreen(
         scope.launch {
             val key = settingsStore.plantNetKey()
             val proxyUrl = settingsStore.plantNetProxyUrl()
-            val organ = Organs[organIndex].second
-            when (val outcome = plantNet.identify(key, proxyUrl, File(path), organ)) {
+            val organ = Organs[organIndex.coerceIn(Organs.indices)].second
+            val outcome = plantNet.identify(key, proxyUrl, File(path), organ)
+            // Record the saved key's health for Settings; calls via
+            // the default proxy do not touch the user's own key.
+            if (!key.isNullOrBlank()) {
+                settingsStore.recordPlantNetKeyStatus(
+                    when (outcome) {
+                        is IdentifyOutcome.Success ->
+                            com.basoncao.plantai.data.KeyStatusKind.OK
+                        is IdentifyOutcome.Failure -> when (outcome.kind) {
+                            IdentifyOutcome.Kind.RATE_LIMITED ->
+                                com.basoncao.plantai.data.KeyStatusKind
+                                    .RATE_LIMITED
+                            IdentifyOutcome.Kind.INVALID_KEY ->
+                                com.basoncao.plantai.data.KeyStatusKind
+                                    .INVALID
+                            IdentifyOutcome.Kind.OFFLINE,
+                            IdentifyOutcome.Kind.TIMEOUT ->
+                                com.basoncao.plantai.data.KeyStatusKind
+                                    .NETWORK
+                            IdentifyOutcome.Kind.SERVER ->
+                                com.basoncao.plantai.data.KeyStatusKind
+                                    .SERVER
+                            // The API answered (not-a-plant / bad
+                            // image), so the key itself works.
+                            IdentifyOutcome.Kind.NOT_PLANT,
+                            IdentifyOutcome.Kind.BAD_REQUEST ->
+                                com.basoncao.plantai.data.KeyStatusKind.OK
+                            else ->
+                                com.basoncao.plantai.data.KeyStatusKind
+                                    .OTHER
+                        }
+                    }
+                )
+            }
+            when (outcome) {
                 is IdentifyOutcome.Success -> {
                     candidates = outcome.candidates
                     remaining = outcome.remainingRequests
-                    val top = outcome.candidates.first()
+                    val top = outcome.candidates.firstOrNull()
+                    if (top == null) {
+                        error = "Pl@ntNet chưa trả ứng viên nào cho ảnh này."
+                        loading = false
+                        return@launch
+                    }
                     val savedPath = runCatching {
                         ImageProcessor.persistForHistory(context, File(path))
                     }.getOrNull()
@@ -243,6 +283,9 @@ fun IdentifyScreen(
                 is IdentifyOutcome.Failure -> {
                     candidates = emptyList()
                     error = outcome.message
+                    com.basoncao.plantai.data.ErrorLog.logEvent(
+                        "Nhận diện", outcome.message
+                    )
                 }
             }
             loading = false
@@ -299,7 +342,7 @@ fun IdentifyScreen(
                 ) {
                     if (imagePath != null) {
                         AsyncImage(
-                            model = File(imagePath!!),
+                            model = File(imagePath.orEmpty()),
                             contentDescription = "Ảnh cây đã chọn",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -548,6 +591,12 @@ fun IdentifyScreen(
             items(candidates, key = { it.scientificName }) { candidate ->
                 val isFavorite = candidate.scientificName in favoriteNames
                 Card(
+                    onClick = {
+                        onOpenSpecies(
+                            candidate.scientificName,
+                            candidate.gbifId?.toLongOrNull()
+                        )
+                    },
                     shape = RoundedCornerShape(22.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surface
@@ -613,6 +662,11 @@ fun IdentifyScreen(
                                 Text(if (isFavorite) "  Đã yêu thích" else "  Yêu thích")
                             }
                         }
+                        Text(
+                            "Bấm vào thẻ để xem chi tiết loài.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                         PrimaryPillButton(
                             text = "+  Add to garden",
                             onClick = {

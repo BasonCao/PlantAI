@@ -55,10 +55,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.basoncao.plantai.data.AppContainer
+import com.basoncao.plantai.data.ErrorLog
 import com.basoncao.plantai.data.AppSettings
 import com.basoncao.plantai.feature.care.CareReminderWorker
 import com.basoncao.plantai.feature.diagnosis.DiagnosisScreen
 import com.basoncao.plantai.feature.encyclopedia.ExploreScreen
+import com.basoncao.plantai.feature.encyclopedia.SpeciesDetailHost
+import com.basoncao.plantai.feature.encyclopedia.SpeciesDetailRouting
 import com.basoncao.plantai.feature.garden.GardenScreen
 import com.basoncao.plantai.feature.history.HistoryScreen
 import com.basoncao.plantai.feature.home.HomeScreen
@@ -72,6 +75,8 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Error journal first, so a crash anywhere later is recorded.
+        ErrorLog.init(this)
         enableEdgeToEdge()
         setContent { PlantAiApp() }
     }
@@ -91,6 +96,20 @@ fun PlantAiApp() {
     )
     var selected by rememberSaveable { mutableIntStateOf(0) }
     var secondary by rememberSaveable { mutableStateOf<String?>(null) }
+    // Species detail opened from Identify candidates / Home / My Garden.
+    // The current tab stays untouched underneath, so Back returns to the
+    // exact screen (and identification results) the user came from.
+    var detailName by rememberSaveable { mutableStateOf<String?>(null) }
+    var detailGbifKey by rememberSaveable { mutableStateOf<Long?>(null) }
+    fun openSpecies(scientificName: String?, gbifKey: Long?) {
+        if (!SpeciesDetailRouting.canOpen(scientificName, gbifKey)) return
+        detailName = scientificName?.trim().orEmpty()
+        detailGbifKey = gbifKey?.takeIf { it > 0 }
+    }
+    fun closeSpecies() {
+        detailName = null
+        detailGbifKey = null
+    }
     // True while a child screen owns Back (camera open, species detail):
     // the child BackHandler closes that layer, this one stays disabled so
     // one Back press never pops two layers.
@@ -98,9 +117,14 @@ fun PlantAiApp() {
 
     // Back hierarchy: secondary screen -> previous tab; other tab -> Home;
     // Home with nothing open -> default system exit (handler disabled).
-    BackHandler(enabled = !childOwnsBack && (secondary != null || selected != 0)) {
+    BackHandler(
+        enabled = detailName == null && !childOwnsBack &&
+            (secondary != null || selected != 0)
+    ) {
         if (secondary != null) secondary = null else selected = 0
     }
+    // Detail layer owns Back first: one press closes only the detail.
+    BackHandler(enabled = detailName != null) { closeSpecies() }
     val context = LocalContext.current
     val container = remember { AppContainer(context) }
     val updateController = remember { UpdateController(context) }
@@ -133,8 +157,9 @@ fun PlantAiApp() {
                             tabs = tabs,
                             selected = selected,
                             onSelect = { index ->
-                                selected = index
+                                selected = index.coerceIn(0, 4)
                                 secondary = null
+                                closeSpecies()
                             }
                         )
                     }
@@ -145,8 +170,21 @@ fun PlantAiApp() {
                     ) {
                         // Adaptive: content stays readable on unfolded foldables/tablets.
                         Box(Modifier.widthIn(max = 960.dp).fillMaxSize()) {
+                          if (detailName != null) {
+                            SpeciesDetailHost(
+                                scientificName = detailName.orEmpty(),
+                                gbifKey = detailGbifKey,
+                                repository = container.repository,
+                                settingsStore = container.settings,
+                                onOpenSettings = {
+                                    closeSpecies()
+                                    selected = 4
+                                },
+                                onBack = { closeSpecies() }
+                            )
+                          } else {
                             AnimatedContent(
-                                targetState = selected,
+                                targetState = selected.coerceIn(0, 4),
                                 transitionSpec = {
                                     (fadeIn() + slideInHorizontally { it / 12 }) togetherWith
                                         (fadeOut() + slideOutHorizontally { -it / 12 })
@@ -169,7 +207,10 @@ fun PlantAiApp() {
                                         onDiagnosis = { secondary = "diagnosis" },
                                         onHistory = { secondary = "history" },
                                         updateState = updateController.state,
-                                        onOpenUpdate = { selected = 4 }
+                                        onOpenUpdate = { selected = 4 },
+                                        onOpenSpecies = { name, key ->
+                                            openSpecies(name, key)
+                                        }
                                     )
                                     tab == 1 -> IdentifyScreen(
                                         repository = container.repository,
@@ -177,9 +218,17 @@ fun PlantAiApp() {
                                         onOpenSettings = { selected = 4 },
                                         onGarden = { selected = 2 },
                                         onDiagnosis = { secondary = "diagnosis" },
-                                        onChildBackStateChange = { childOwnsBack = it }
+                                        onChildBackStateChange = { childOwnsBack = it },
+                                        onOpenSpecies = { name, key ->
+                                            openSpecies(name, key)
+                                        }
                                     )
-                                    tab == 2 -> GardenScreen(container.repository)
+                                    tab == 2 -> GardenScreen(
+                                        container.repository,
+                                        onOpenSpecies = { name, key ->
+                                            openSpecies(name, key)
+                                        }
+                                    )
                                     tab == 3 -> ExploreScreen(
                                         container.repository,
                                         settingsStore = container.settings,
@@ -205,6 +254,7 @@ fun PlantAiApp() {
                                     )
                                 }
                             }
+                          }
                         }
                     }
                 }

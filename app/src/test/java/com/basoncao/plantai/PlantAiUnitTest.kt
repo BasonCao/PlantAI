@@ -4,10 +4,16 @@ import com.basoncao.plantai.ai.ImageQuality
 import com.basoncao.plantai.ai.ModelManifest
 import com.basoncao.plantai.ai.Sha256
 import com.basoncao.plantai.data.BackupCodec
+import com.basoncao.plantai.data.ErrorLog
+import com.basoncao.plantai.data.KeyStatus
+import com.basoncao.plantai.data.KeyStatusKind
+import com.basoncao.plantai.data.KeyStatusLogic
 import com.basoncao.plantai.data.BackupFavorite
 import com.basoncao.plantai.data.PlantAiBackup
 import com.basoncao.plantai.feature.care.CareScheduler
 import com.basoncao.plantai.feature.encyclopedia.CommonNames
+import com.basoncao.plantai.feature.encyclopedia.SpeciesDetailRouting
+import com.basoncao.plantai.network.GbifSpecies
 import com.basoncao.plantai.feature.identification.ImageMath
 import com.basoncao.plantai.network.GbifSearchResponse
 import com.basoncao.plantai.feature.update.AppVersion
@@ -370,13 +376,137 @@ class PlantAiUnitTest {
     @Test
     fun geminiKeyMaskNeverRevealsKey() {
         assertEquals(
-            "••••••••a1b2",
+            "••••a1b2",
             GeminiTranslation.maskKey("example-gemini-key-a1b2")
         )
         assertEquals("••••", GeminiTranslation.maskKey("abc"))
         assertFalse(
             GeminiTranslation.maskKey("example-gemini-key-a1b2")
                 .contains("example")
+        )
+    }
+
+    @Test
+    fun keyStatusLabelsAndSummary() {
+        val fmt = { _: Long -> "14:05 17/12" }
+        assertEquals(
+            "Chưa dùng",
+            KeyStatusLogic.label(KeyStatus(), fmt)
+        )
+        assertEquals(
+            "Dùng tốt lần cuối lúc 14:05 17/12",
+            KeyStatusLogic.label(
+                KeyStatus(KeyStatusKind.OK, 123L), fmt
+            )
+        )
+        assertEquals(
+            "Lỗi: hết hạn mức lúc 14:05 17/12",
+            KeyStatusLogic.label(
+                KeyStatus(KeyStatusKind.RATE_LIMITED, 123L), fmt
+            )
+        )
+        assertEquals(
+            "Lỗi: key không hợp lệ lúc 14:05 17/12",
+            KeyStatusLogic.label(
+                KeyStatus(KeyStatusKind.INVALID, 123L), fmt
+            )
+        )
+        assertEquals(
+            "Lỗi: lỗi mạng lúc 14:05 17/12",
+            KeyStatusLogic.label(
+                KeyStatus(KeyStatusKind.NETWORK, 123L), fmt
+            )
+        )
+        assertEquals(
+            "Lỗi: lỗi máy chủ lúc 14:05 17/12",
+            KeyStatusLogic.label(
+                KeyStatus(KeyStatusKind.SERVER, 123L), fmt
+            )
+        )
+        assertEquals(
+            "Chưa nhập key",
+            KeyStatusLogic.summary(0, emptyList(), "Chưa nhập key")
+        )
+        assertEquals(
+            "Đã lưu 2 key",
+            KeyStatusLogic.summary(
+                2, listOf(KeyStatus(), KeyStatus()), "Chưa nhập key"
+            )
+        )
+        assertEquals(
+            "Đã lưu 2 key • dùng tốt",
+            KeyStatusLogic.summary(
+                2,
+                listOf(KeyStatus(KeyStatusKind.OK, 1L), KeyStatus()),
+                "Chưa nhập key"
+            )
+        )
+        assertEquals(
+            "Đã lưu 2 key • có key lỗi",
+            KeyStatusLogic.summary(
+                2,
+                listOf(
+                    KeyStatus(KeyStatusKind.OK, 1L),
+                    KeyStatus(KeyStatusKind.INVALID, 2L)
+                ),
+                "Chưa nhập key"
+            )
+        )
+        assertTrue(
+            KeyStatusLogic.hasError(
+                listOf(KeyStatus(KeyStatusKind.NETWORK, 1L))
+            )
+        )
+        assertFalse(
+            KeyStatusLogic.hasError(
+                listOf(KeyStatus(), KeyStatus(KeyStatusKind.OK, 1L))
+            )
+        )
+    }
+
+    @Test
+    fun keyStatusAlignEncodeDecode() {
+        val ok = KeyStatus(KeyStatusKind.OK, 111L)
+        val bad = KeyStatus(KeyStatusKind.RATE_LIMITED, 222L)
+        // New keys start unused; deleted keys drop their status.
+        assertEquals(
+            listOf(ok, KeyStatus(), KeyStatus()),
+            KeyStatusLogic.align(listOf(ok), 3)
+        )
+        assertEquals(
+            listOf(ok),
+            KeyStatusLogic.align(listOf(ok, bad), 1)
+        )
+        assertEquals(emptyList<KeyStatus>(), KeyStatusLogic.align(listOf(ok), 0))
+        // Round-trip contains no key material.
+        assertEquals(ok, KeyStatusLogic.decode(KeyStatusLogic.encode(ok)))
+        assertEquals(KeyStatus(), KeyStatusLogic.decode(null))
+        assertEquals(KeyStatus(), KeyStatusLogic.decode("garbage"))
+        assertEquals(
+            listOf(ok, KeyStatus(), bad),
+            KeyStatusLogic.decodeList(
+                KeyStatusLogic.encodeList(listOf(ok, KeyStatus(), bad))
+            )
+        )
+        assertEquals(
+            emptyList<KeyStatus>(), KeyStatusLogic.decodeList(null)
+        )
+        // HTTP code mapping for Gemini/Perenual key health.
+        assertEquals(
+            KeyStatusKind.RATE_LIMITED,
+            GeminiTranslation.statusKind(429)
+        )
+        assertEquals(
+            KeyStatusKind.INVALID, GeminiTranslation.statusKind(403)
+        )
+        assertEquals(
+            KeyStatusKind.SERVER, GeminiTranslation.statusKind(503)
+        )
+        assertEquals(
+            KeyStatusKind.INVALID, PerenualCare.statusKind(401)
+        )
+        assertEquals(
+            KeyStatusKind.RATE_LIMITED, PerenualCare.statusKind(429)
         )
     }
 
@@ -463,6 +593,76 @@ class PlantAiUnitTest {
         )
         assertTrue(
             PerenualCare.errorMessage(503).contains("Máy chủ")
+        )
+    }
+
+    @Test
+    fun speciesDetailRoutingGuards() {
+        assertTrue(SpeciesDetailRouting.canOpen("Chromolaena odorata", null))
+        assertTrue(SpeciesDetailRouting.canOpen(null, 3087725L))
+        assertFalse(SpeciesDetailRouting.canOpen(null, null))
+        assertFalse(SpeciesDetailRouting.canOpen("  ", 0L))
+        assertFalse(SpeciesDetailRouting.canOpen("", -1L))
+    }
+
+    @Test
+    fun speciesDetailPicksExactMatchOnly() {
+        val results = listOf(
+            GbifSpecies(key = 1L, canonicalName = "Chromolaena laevigata"),
+            GbifSpecies(key = 3087725L, canonicalName = "Chromolaena odorata")
+        )
+        assertEquals(
+            3087725L,
+            SpeciesDetailRouting.pickExactMatch(
+                results, " chromolaena odorata "
+            )?.id
+        )
+        assertNull(
+            SpeciesDetailRouting.pickExactMatch(results, "Scutellaria lateriflora")
+        )
+        assertNull(SpeciesDetailRouting.pickExactMatch(results, ""))
+    }
+
+    @Test
+    fun errorLogSanitizesSecrets() {
+        val dirty = "GET https://my-api.plantnet.org/v2/identify/all" +
+            "?api-key=2b10secretvalue123456&lang=vi failed; " +
+            "key=sk-abcdef0123456789abcdef0123456789 " +
+            "Authorization: Bearer abcdef0123456789abcdef0123456789 " +
+            "x-goog-api-key: AIzaSyD1234567890abcdefghijklmnopqrstuv"
+        val clean = ErrorLog.sanitize(dirty)
+        assertFalse(clean.contains("2b10secretvalue123456"))
+        assertFalse(clean.contains("sk-abcdef"))
+        assertFalse(clean.contains("AIzaSyD"))
+        assertTrue(clean.contains("[đã che]"))
+        // Normal text and species names survive untouched.
+        assertEquals(
+            "Lỗi mạng khi gọi GBIF cho Chromolaena odorata",
+            ErrorLog.sanitize("Lỗi mạng khi gọi GBIF cho Chromolaena odorata")
+        )
+    }
+
+    @Test
+    fun errorLogRotationKeepsNewestWithinLimits() {
+        val files = (1..7).map { index ->
+            ErrorLog.LogFileInfo(
+                name = "crash-$index.log",
+                modified = index.toLong(),
+                size = 100L
+            )
+        }
+        // Keep newest 5 by count.
+        assertEquals(
+            listOf("crash-2.log", "crash-1.log"),
+            ErrorLog.filesToDelete(files, maxFiles = 5, maxBytes = 10_000L)
+        )
+        // Byte cap drops older files even under the count cap.
+        assertEquals(
+            listOf("crash-4.log", "crash-3.log", "crash-2.log", "crash-1.log"),
+            ErrorLog.filesToDelete(files, maxFiles = 10, maxBytes = 300L)
+        )
+        assertTrue(
+            ErrorLog.filesToDelete(files.take(2), 5, 10_000L).isEmpty()
         )
     }
 }

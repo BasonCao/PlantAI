@@ -92,6 +92,7 @@ fun HomeScreen(
     onHistory: () -> Unit,
     updateState: UpdateState = UpdateState.Idle,
     onOpenUpdate: () -> Unit = {},
+    onOpenSpecies: (String?, Long?) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -255,7 +256,7 @@ fun HomeScreen(
             categoryIndex != 0 -> item {
                 EmptyStateCard(
                     icon = Icons.Outlined.FavoriteBorder,
-                    title = "Chưa có dữ liệu phân loại \"${DiscoverCategories[categoryIndex]}\"",
+                    title = "Chưa có dữ liệu phân loại \"${DiscoverCategories[categoryIndex.coerceIn(DiscoverCategories.indices)]}\"",
                     subtitle = "PlantAI chưa có nguồn dữ liệu chăm sóc/phân loại " +
                         "đáng tin cậy cho nhóm này nên không tự gán nhãn cho cây."
                 )
@@ -293,7 +294,7 @@ fun HomeScreen(
                                         )
                                     }
                                 },
-                                onClick = onExplore
+                                onClick = { onOpenSpecies(item.scientificName, item.gbifKey) }
                             )
                         }
                         if (rowItems.size == 1) {
@@ -335,7 +336,10 @@ fun HomeScreen(
                     subtitle = "Tưới mỗi ${plant.waterIntervalDays} ngày · " +
                         "bón phân mỗi ${plant.fertilizeIntervalDays} ngày",
                     imagePath = plant.photoPath,
-                    onAdd = onGarden
+                    onAdd = onGarden,
+                    onClick = {
+                        onOpenSpecies(plant.scientificName ?: plant.name, null)
+                    }
                 )
             }
         }
@@ -359,7 +363,7 @@ fun HomeScreen(
         } else {
             items(recent, key = { it.id }) { item ->
                 Card(
-                    onClick = onHistory,
+                    onClick = { onOpenSpecies(item.topScientificName, null) },
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surface
@@ -414,9 +418,11 @@ private fun EasyCareRow(
     title: String,
     subtitle: String,
     imagePath: String?,
-    onAdd: () -> Unit
+    onAdd: () -> Unit,
+    onClick: (() -> Unit)? = null
 ) {
     Card(
+        onClick = { onClick?.invoke() },
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = androidx.compose.foundation.BorderStroke(

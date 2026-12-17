@@ -46,6 +46,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -93,6 +94,182 @@ import com.basoncao.plantai.ui.components.ScreenTitle
 import com.basoncao.plantai.ui.components.SectionHeader
 import com.basoncao.plantai.ui.theme.ScientificNameStyle
 import kotlinx.coroutines.launch
+
+/** Pure routing guards for opening a species detail from any tab. */
+object SpeciesDetailRouting {
+    /** A detail can open when we have a valid GBIF key or a name to search. */
+    fun canOpen(scientificName: String?, gbifKey: Long?): Boolean =
+        (gbifKey != null && gbifKey > 0) || !scientificName.isNullOrBlank()
+
+    /** Prefer an exact scientific-name match; never guess another species. */
+    fun pickExactMatch(
+        results: List<GbifSpecies>,
+        scientificName: String
+    ): GbifSpecies? {
+        val target = scientificName.trim()
+        if (target.isBlank()) return null
+        return results.firstOrNull {
+            it.displayName.equals(target, ignoreCase = true) ||
+                it.scientificName.equals(target, ignoreCase = true)
+        }
+    }
+}
+
+/**
+ * Species detail opened from identification candidates, Home Discover and
+ * My Garden cards. Loads by GBIF key when known, otherwise searches GBIF
+ * by scientific name and only opens an exact match. Missing data shows a
+ * gentle message with a way back instead of crashing.
+ */
+@Composable
+fun SpeciesDetailHost(
+    scientificName: String,
+    gbifKey: Long?,
+    repository: PlantRepository,
+    settingsStore: SettingsStore,
+    onOpenSettings: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val gbif = remember { GbifRepository() }
+    val scope = rememberCoroutineScope()
+    val favorites by repository.favorites.collectAsState(initial = emptyList())
+    val favoriteNames = favorites.map { it.scientificName }.toSet()
+    var detail by remember(scientificName, gbifKey) {
+        mutableStateOf<SpeciesDetail?>(null)
+    }
+    var loading by remember(scientificName, gbifKey) { mutableStateOf(true) }
+    var error by remember(scientificName, gbifKey) { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var reloadTick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(scientificName, gbifKey, reloadTick) {
+        loading = true
+        error = null
+        val key = gbifKey?.takeIf { it > 0 }
+        val resolvedKey: Long? = when {
+            key != null -> key
+            scientificName.isBlank() -> null
+            else -> when (val outcome = gbif.search(scientificName)) {
+                is GbifOutcome.Success ->
+                    SpeciesDetailRouting.pickExactMatch(
+                        outcome.value, scientificName
+                    )?.id
+                is GbifOutcome.Failure -> {
+                    error = outcome.message
+                    com.basoncao.plantai.data.ErrorLog.logEvent(
+                        "GBIF", outcome.message
+                    )
+                    null
+                }
+            }
+        }
+        if (resolvedKey == null) {
+            if (error == null) {
+                error = "Chưa tìm thấy loài này trên GBIF để mở chi tiết."
+            }
+            loading = false
+            return@LaunchedEffect
+        }
+        when (val outcome = gbif.detail(resolvedKey)) {
+            is GbifOutcome.Success -> detail = outcome.value
+            is GbifOutcome.Failure -> {
+                error = outcome.message
+                com.basoncao.plantai.data.ErrorLog.logEvent(
+                    "GBIF", outcome.message
+                )
+            }
+        }
+        loading = false
+    }
+
+    val currentDetail = detail
+    if (currentDetail != null) {
+        SpeciesDetailScreen(
+            detail = currentDetail,
+            settingsStore = settingsStore,
+            onOpenSettings = onOpenSettings,
+            isFavorite = currentDetail.species.displayName in favoriteNames,
+            onBack = onBack,
+            onToggleFavorite = { makeFavorite ->
+                scope.launch {
+                    repository.toggleFavorite(
+                        currentDetail.species.displayName,
+                        currentDetail.vernacularNames.firstOrNull()?.vernacularName,
+                        currentDetail.species.family.ifBlank { null },
+                        currentDetail.species.id,
+                        makeFavorite
+                    )
+                }
+            },
+            onAddToGarden = {
+                scope.launch {
+                    repository.addGardenPlant(
+                        GardenPlantEntity(
+                            name = currentDetail.vernacularNames
+                                .firstOrNull()?.vernacularName
+                                ?: currentDetail.species.displayName,
+                            scientificName = currentDetail.species.displayName,
+                            addedAt = System.currentTimeMillis()
+                        )
+                    )
+                    notice = "Đã lưu cây vào My Garden."
+                }
+            },
+            notice = notice,
+            modifier = modifier
+        )
+        return
+    }
+
+    Column(
+        modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CircleIconButton(
+                icon = Icons.Outlined.ArrowBack,
+                contentDescription = "Quay lại",
+                onClick = onBack
+            )
+            Text(
+                scientificName.ifBlank { "Chi tiết loài" },
+                style = ScientificNameStyle,
+                modifier = Modifier.padding(start = 12.dp)
+            )
+        }
+        when {
+            loading -> Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                CircularProgressIndicator(Modifier.size(20.dp))
+                Text(
+                    "Đang tải chi tiết loài từ GBIF…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            else -> {
+                Text(
+                    error ?: "Chưa tải được chi tiết loài.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = { reloadTick++ },
+                        shape = RoundedCornerShape(999.dp)
+                    ) { Text("Thử lại") }
+                    OutlinedButton(
+                        onClick = onBack,
+                        shape = RoundedCornerShape(999.dp)
+                    ) { Text("Quay lại") }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun ExploreScreen(
@@ -193,9 +370,37 @@ fun ExploreScreen(
     }
 
     fun openDetail(species: GbifSpecies) {
-        val key = species.id ?: return
-        detailKey = key
-        loadDetail(key)
+        val key = species.id
+        if (key != null && key > 0) {
+            detailKey = key
+            loadDetail(key)
+        } else if (species.displayName.isNotBlank()) {
+            // No stored GBIF key: resolve by exact scientific name.
+            detailLoading = true
+            error = null
+            scope.launch {
+                when (val outcome = gbif.search(species.displayName)) {
+                    is GbifOutcome.Success -> {
+                        val match = SpeciesDetailRouting.pickExactMatch(
+                            outcome.value, species.displayName
+                        )
+                        val matchKey = match?.id
+                        if (matchKey != null && matchKey > 0) {
+                            detailKey = matchKey
+                            loadDetail(matchKey)
+                        } else {
+                            error = "Chưa tìm thấy loài này trên GBIF " +
+                                "để mở chi tiết."
+                            detailLoading = false
+                        }
+                    }
+                    is GbifOutcome.Failure -> {
+                        error = outcome.message
+                        detailLoading = false
+                    }
+                }
+            }
+        }
     }
 
     // Restore after fold/unfold recreation or process death: reopen the
@@ -385,9 +590,12 @@ fun ExploreScreen(
             items(favorites, key = { it.scientificName }) { fav ->
                 Card(
                     onClick = {
-                        fav.gbifKey?.let { key ->
-                            openDetail(GbifSpecies(key = key, canonicalName = fav.scientificName))
-                        }
+                        openDetail(
+                            GbifSpecies(
+                                key = fav.gbifKey,
+                                canonicalName = fav.scientificName
+                            )
+                        )
                     },
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(
@@ -522,12 +730,21 @@ private fun SpeciesDetailScreen(
     }
     LaunchedEffect(species.displayName) {
         wiki = WikipediaRepository.lookup(lookupNames)
+        (wiki as? WikipediaOutcome.Failure)?.let {
+            com.basoncao.plantai.data.ErrorLog.logEvent("Wikipedia", it.message)
+        }
     }
     LaunchedEffect(species.displayName) {
         powo = PowoRepository.lookup(lookupNames)
+        (powo as? PowoOutcome.Failure)?.let {
+            com.basoncao.plantai.data.ErrorLog.logEvent("POWO", it.message)
+        }
     }
     LaunchedEffect(species.displayName) {
         inat = InatRepository.lookup(lookupNames)
+        (inat as? InatOutcome.Failure)?.let {
+            com.basoncao.plantai.data.ErrorLog.logEvent("iNaturalist", it.message)
+        }
     }
     LaunchedEffect(species.displayName) {
         val key = settingsStore.perenualKey()
@@ -535,6 +752,15 @@ private fun SpeciesDetailScreen(
             perenualNoKey = true
         } else {
             perenual = PerenualRepository.lookup(lookupNames, key)
+            // Record the saved key's health for Settings. Found and
+            // NotFound both mean the key itself worked.
+            settingsStore.recordPerenualKeyStatus(
+                (perenual as? PerenualOutcome.Failure)?.kind
+                    ?: com.basoncao.plantai.data.KeyStatusKind.OK
+            )
+            (perenual as? PerenualOutcome.Failure)?.let {
+                com.basoncao.plantai.data.ErrorLog.logEvent("Perenual", it.message)
+            }
         }
     }
     val wikiInfo = (wiki as? WikipediaOutcome.Found)?.info
@@ -590,6 +816,11 @@ private fun SpeciesDetailScreen(
                     } else {
                         "Đang dịch bằng Gemini…"
                     }
+                },
+                onKeyResult = { keyIndex, kind ->
+                    detailScope.launch {
+                        settingsStore.recordGeminiKeyStatus(keyIndex, kind)
+                    }
                 }
             )
             translating = false
@@ -602,8 +833,12 @@ private fun SpeciesDetailScreen(
                         outcome.usedKeyIndex
                     )
                 }
-                is GeminiOutcome.Failure ->
+                is GeminiOutcome.Failure -> {
                     translateError = outcome.message
+                    com.basoncao.plantai.data.ErrorLog.logEvent(
+                        "Dịch Gemini", outcome.message
+                    )
+                }
             }
         }
     }
@@ -637,7 +872,12 @@ private fun SpeciesDetailScreen(
                     "Chưa có API key Perenual. Thêm key trong Settings."
                 )
             } else {
-                PerenualRepository.guide(speciesId, key)
+                PerenualRepository.guide(speciesId, key).also { outcome ->
+                    settingsStore.recordPerenualKeyStatus(
+                        (outcome as? PerenualGuideOutcome.Failure)?.kind
+                            ?: com.basoncao.plantai.data.KeyStatusKind.OK
+                    )
+                }
             }
             guideLoading = false
         }
@@ -665,7 +905,12 @@ private fun SpeciesDetailScreen(
                 apiKeys = keys,
                 startKeyIndex = settingsStore.geminiLastGoodKeyIndex(),
                 speciesName = species.displayName,
-                sourceText = text
+                sourceText = text,
+                onKeyResult = { keyIndex, kind ->
+                    detailScope.launch {
+                        settingsStore.recordGeminiKeyStatus(keyIndex, kind)
+                    }
+                }
             )
             guideTranslating = false
             when (outcome) {
@@ -676,8 +921,12 @@ private fun SpeciesDetailScreen(
                         outcome.usedKeyIndex
                     )
                 }
-                is GeminiOutcome.Failure ->
+                is GeminiOutcome.Failure -> {
                     guideTranslateError = outcome.message
+                    com.basoncao.plantai.data.ErrorLog.logEvent(
+                        "Dịch Gemini", outcome.message
+                    )
+                }
             }
         }
     }
@@ -955,7 +1204,7 @@ private fun SpeciesDetailScreen(
                         val showingTranslation =
                             showTranslated && translatedText != null
                         Text(
-                            if (showingTranslation) translatedText!!
+                            if (showingTranslation) translatedText ?: outcome.info.extract
                             else outcome.info.extract,
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -1280,7 +1529,7 @@ private fun SpeciesDetailScreen(
                                         guideTranslated != null
                                 Text(
                                     if (showingGuideTranslation) {
-                                        guideTranslated!!
+                                        guideTranslated ?: guideText
                                     } else {
                                         guideText
                                     },

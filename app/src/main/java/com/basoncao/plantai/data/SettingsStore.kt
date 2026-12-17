@@ -15,10 +15,18 @@ data class AppSettings(
     /** null = follow system. */
     val darkTheme: Boolean? = null,
     val hasPlantNetKey: Boolean = false,
-    /** Masked labels of saved Gemini keys, e.g. "••••••••a1b2". */
+    /** Masked Pl@ntNet key label, null when no key is saved. */
+    val plantNetKeyMask: String? = null,
+    /** Last-known health of the saved Pl@ntNet key. */
+    val plantNetKeyStatus: KeyStatus = KeyStatus(),
+    /** Masked labels of saved Gemini keys, e.g. "••••a1b2". */
     val geminiKeyMasks: List<String> = emptyList(),
+    /** Per-key health, aligned by index with [geminiKeyMasks]. */
+    val geminiKeyStatuses: List<KeyStatus> = emptyList(),
     /** Masked Perenual key label, null when no key is saved. */
     val perenualKeyMask: String? = null,
+    /** Last-known health of the saved Perenual key. */
+    val perenualKeyStatus: KeyStatus = KeyStatus(),
     val modelManifestUrl: String = "",
     val careNotifications: Boolean = true,
     val plantNetProxyUrl: String = "",
@@ -33,6 +41,14 @@ class SettingsStore(private val context: Context) {
         val GEMINI_KEYS = stringPreferencesKey("gemini_keys_enc")
         val GEMINI_LAST_GOOD = androidx.datastore.preferences.core.intPreferencesKey("gemini_last_good_key")
         val PERENUAL_KEY = stringPreferencesKey("perenual_key_enc")
+        // Key health only (kind + timestamp, never the key value),
+        // so plain preferences are fine; not part of the backup.
+        val PLANTNET_KEY_STATUS =
+            stringPreferencesKey("plantnet_key_status")
+        val GEMINI_KEY_STATUSES =
+            stringPreferencesKey("gemini_key_statuses")
+        val PERENUAL_KEY_STATUS =
+            stringPreferencesKey("perenual_key_status")
         val MANIFEST_URL = stringPreferencesKey("model_manifest_url")
         val CARE_NOTIFICATIONS = booleanPreferencesKey("care_notifications")
         val PROXY_URL = stringPreferencesKey("plantnet_proxy_url")
@@ -40,15 +56,28 @@ class SettingsStore(private val context: Context) {
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
+        val geminiKeys = decodeGeminiKeys(prefs[Keys.GEMINI_KEYS])
         AppSettings(
             darkTheme = prefs[Keys.DARK],
             hasPlantNetKey = !prefs[Keys.PLANTNET_KEY].isNullOrBlank(),
-            geminiKeyMasks = decodeGeminiKeys(prefs[Keys.GEMINI_KEYS])
+            plantNetKeyMask = prefs[Keys.PLANTNET_KEY]
+                ?.takeIf { it.isNotBlank() }
+                ?.let { SecureStore.decrypt(it) }
+                ?.let { com.basoncao.plantai.network.GeminiTranslation.maskKey(it) },
+            plantNetKeyStatus =
+                KeyStatusLogic.decode(prefs[Keys.PLANTNET_KEY_STATUS]),
+            geminiKeyMasks = geminiKeys
                 .map { com.basoncao.plantai.network.GeminiTranslation.maskKey(it) },
+            geminiKeyStatuses = KeyStatusLogic.align(
+                KeyStatusLogic.decodeList(prefs[Keys.GEMINI_KEY_STATUSES]),
+                geminiKeys.size
+            ),
             perenualKeyMask = prefs[Keys.PERENUAL_KEY]
                 ?.takeIf { it.isNotBlank() }
                 ?.let { SecureStore.decrypt(it) }
                 ?.let { com.basoncao.plantai.network.GeminiTranslation.maskKey(it) },
+            perenualKeyStatus =
+                KeyStatusLogic.decode(prefs[Keys.PERENUAL_KEY_STATUS]),
             modelManifestUrl = prefs[Keys.MANIFEST_URL] ?: "",
             careNotifications = prefs[Keys.CARE_NOTIFICATIONS] ?: true,
             plantNetProxyUrl = prefs[Keys.PROXY_URL] ?: com.basoncao.plantai.BuildConfig.PLANTNET_PROXY_URL,
@@ -65,8 +94,30 @@ class SettingsStore(private val context: Context) {
     /** Stores the key encrypted with Android Keystore; never in plain text. */
     suspend fun setPlantNetKey(key: String) {
         context.dataStore.edit { prefs ->
-            if (key.isBlank()) prefs.remove(Keys.PLANTNET_KEY)
-            else prefs[Keys.PLANTNET_KEY] = SecureStore.encrypt(key.trim())
+            if (key.isBlank()) {
+                prefs.remove(Keys.PLANTNET_KEY)
+                prefs.remove(Keys.PLANTNET_KEY_STATUS)
+            } else {
+                val existing = prefs[Keys.PLANTNET_KEY]
+                    ?.let { SecureStore.decrypt(it) }
+                // A different key starts as "Chưa dùng"; re-saving the
+                // same key keeps its recorded health.
+                if (existing != key.trim()) {
+                    prefs.remove(Keys.PLANTNET_KEY_STATUS)
+                }
+                prefs[Keys.PLANTNET_KEY] = SecureStore.encrypt(key.trim())
+            }
+        }
+    }
+
+    /** Record the outcome of a real Pl@ntNet call with the saved key. */
+    suspend fun recordPlantNetKeyStatus(kind: KeyStatusKind) {
+        context.dataStore.edit { prefs ->
+            if (!prefs[Keys.PLANTNET_KEY].isNullOrBlank()) {
+                prefs[Keys.PLANTNET_KEY_STATUS] = KeyStatusLogic.encode(
+                    KeyStatus(kind, System.currentTimeMillis())
+                )
+            }
         }
     }
 
@@ -88,17 +139,33 @@ class SettingsStore(private val context: Context) {
             if (trimmed !in keys) {
                 prefs[Keys.GEMINI_KEYS] =
                     SecureStore.encrypt(encodeGeminiKeys(keys + trimmed))
+                val statuses = KeyStatusLogic.align(
+                    KeyStatusLogic.decodeList(
+                        prefs[Keys.GEMINI_KEY_STATUSES]
+                    ),
+                    keys.size
+                )
+                prefs[Keys.GEMINI_KEY_STATUSES] =
+                    KeyStatusLogic.encodeList(statuses + KeyStatus())
             }
         }
     }
 
     suspend fun removeGeminiKey(index: Int) {
         context.dataStore.edit { prefs ->
-            val keys = decodeGeminiKeys(prefs[Keys.GEMINI_KEYS])
-                .filterIndexed { i, _ -> i != index }
+            val allKeys = decodeGeminiKeys(prefs[Keys.GEMINI_KEYS])
+            val keys = allKeys.filterIndexed { i, _ -> i != index }
             if (keys.isEmpty()) prefs.remove(Keys.GEMINI_KEYS)
             else prefs[Keys.GEMINI_KEYS] =
                 SecureStore.encrypt(encodeGeminiKeys(keys))
+            // The deleted key's status goes with it.
+            val statuses = KeyStatusLogic.align(
+                KeyStatusLogic.decodeList(prefs[Keys.GEMINI_KEY_STATUSES]),
+                allKeys.size
+            ).filterIndexed { i, _ -> i != index }
+            if (statuses.isEmpty()) prefs.remove(Keys.GEMINI_KEY_STATUSES)
+            else prefs[Keys.GEMINI_KEY_STATUSES] =
+                KeyStatusLogic.encodeList(statuses)
             val lastGood = prefs[Keys.GEMINI_LAST_GOOD] ?: 0
             prefs[Keys.GEMINI_LAST_GOOD] =
                 lastGood.coerceIn(0, maxOf(0, keys.lastIndex))
@@ -116,14 +183,51 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[Keys.GEMINI_LAST_GOOD] = index }
     }
 
+    /** Record the outcome of a real Gemini call with key [index]. */
+    suspend fun recordGeminiKeyStatus(index: Int, kind: KeyStatusKind) {
+        context.dataStore.edit { prefs ->
+            val keys = decodeGeminiKeys(prefs[Keys.GEMINI_KEYS])
+            if (index !in keys.indices) return@edit
+            val statuses = KeyStatusLogic.align(
+                KeyStatusLogic.decodeList(prefs[Keys.GEMINI_KEY_STATUSES]),
+                keys.size
+            ).toMutableList()
+            statuses[index] =
+                KeyStatus(kind, System.currentTimeMillis())
+            prefs[Keys.GEMINI_KEY_STATUSES] =
+                KeyStatusLogic.encodeList(statuses)
+        }
+    }
+
     /**
      * Perenual key, encrypted with Android Keystore like the other
      * API keys. Never in the JSON backup, logs or saved state.
      */
     suspend fun setPerenualKey(key: String) {
         context.dataStore.edit { prefs ->
-            if (key.isBlank()) prefs.remove(Keys.PERENUAL_KEY)
-            else prefs[Keys.PERENUAL_KEY] = SecureStore.encrypt(key.trim())
+            if (key.isBlank()) {
+                prefs.remove(Keys.PERENUAL_KEY)
+                prefs.remove(Keys.PERENUAL_KEY_STATUS)
+            } else {
+                val existing = prefs[Keys.PERENUAL_KEY]
+                    ?.let { SecureStore.decrypt(it) }
+                if (existing != key.trim()) {
+                    prefs.remove(Keys.PERENUAL_KEY_STATUS)
+                }
+                prefs[Keys.PERENUAL_KEY] =
+                    SecureStore.encrypt(key.trim())
+            }
+        }
+    }
+
+    /** Record the outcome of a real Perenual call with the saved key. */
+    suspend fun recordPerenualKeyStatus(kind: KeyStatusKind) {
+        context.dataStore.edit { prefs ->
+            if (!prefs[Keys.PERENUAL_KEY].isNullOrBlank()) {
+                prefs[Keys.PERENUAL_KEY_STATUS] = KeyStatusLogic.encode(
+                    KeyStatus(kind, System.currentTimeMillis())
+                )
+            }
         }
     }
 

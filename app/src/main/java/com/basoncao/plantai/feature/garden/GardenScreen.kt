@@ -57,7 +57,11 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-fun GardenScreen(repository: PlantRepository, modifier: Modifier = Modifier) {
+fun GardenScreen(
+    repository: PlantRepository,
+    onOpenSpecies: (String?, Long?) -> Unit = { _, _ -> },
+    modifier: Modifier = Modifier
+) {
     val plants by repository.gardenPlants.collectAsState(initial = emptyList())
     val tasks by repository.pendingCareTasks.collectAsState(initial = emptyList())
     var filterIndex by rememberSaveable { mutableIntStateOf(0) }
@@ -162,6 +166,9 @@ fun GardenScreen(repository: PlantRepository, modifier: Modifier = Modifier) {
             items(visiblePlants, key = { it.id }) { plant ->
                 PlantCard(
                     plant = plant,
+                    onOpenDetail = {
+                        onOpenSpecies(plant.scientificName ?: plant.name, null)
+                    },
                     tasks = tasks.filter { it.plantId == plant.id },
                     onEdit = { editing = plant.id },
                     onDelete = { scope.launch { repository.deleteGardenPlant(plant) } },
@@ -212,12 +219,14 @@ fun GardenScreen(repository: PlantRepository, modifier: Modifier = Modifier) {
 private fun PlantCard(
     plant: GardenPlantEntity,
     tasks: List<CareTaskEntity>,
+    onOpenDetail: () -> Unit = {},
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onCompleteTask: (CareTaskEntity) -> Unit
 ) {
     val now = System.currentTimeMillis()
     Card(
+        onClick = onOpenDetail,
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {

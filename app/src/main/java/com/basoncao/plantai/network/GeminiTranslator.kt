@@ -1,5 +1,6 @@
 package com.basoncao.plantai.network
 
+import com.basoncao.plantai.data.KeyStatusKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -47,11 +48,19 @@ object GeminiTranslation {
         return speciesName.trim().lowercase() + "|" + digest
     }
 
-    /** Masked key label for Settings, e.g. "••••••••a1b2". Never the key. */
+    /** Masked key label for Settings, e.g. "••••a1b2". Never the key. */
     fun maskKey(key: String): String {
         val trimmed = key.trim()
         return if (trimmed.length <= 4) "••••"
-        else "••••••••" + trimmed.takeLast(4)
+        else "••••" + trimmed.takeLast(4)
+    }
+
+    /** Key-health kind for an HTTP failure code from Gemini. */
+    fun statusKind(httpCode: Int): KeyStatusKind = when (httpCode) {
+        429 -> KeyStatusKind.RATE_LIMITED
+        400, 401, 403 -> KeyStatusKind.INVALID
+        in 500..599 -> KeyStatusKind.SERVER
+        else -> KeyStatusKind.OTHER
     }
 
     /**
@@ -126,13 +135,18 @@ object GeminiTranslator {
     /**
      * @param onProgress called with (attempt number starting at 1, total
      * keys) whenever a new key is about to be tried, for UI status.
+     * @param onKeyResult called after every real API attempt with the
+     * key index and its health outcome, so Settings can show which
+     * saved keys work and which are failing. Not called for cache hits.
      */
     suspend fun translate(
         apiKeys: List<String>,
         startKeyIndex: Int,
         speciesName: String,
         sourceText: String,
-        onProgress: (attempt: Int, total: Int) -> Unit = { _, _ -> }
+        onProgress: (attempt: Int, total: Int) -> Unit = { _, _ -> },
+        onKeyResult: (keyIndex: Int, kind: KeyStatusKind) -> Unit =
+            { _, _ -> }
     ): GeminiOutcome {
         val keys = apiKeys.map { it.trim() }.filter { it.isNotBlank() }
         if (keys.isEmpty()) {
@@ -151,13 +165,20 @@ object GeminiTranslator {
                 onProgress(attempt + 1, keys.size)
                 when (val result = translateWithKey(keys[keyIndex], sourceText)) {
                     is KeyResult.Success -> {
+                        onKeyResult(keyIndex, KeyStatusKind.OK)
                         cache[cacheKey] = result.text
                         return@withContext GeminiOutcome.Success(result.text, keyIndex)
                     }
-                    is KeyResult.Rotate -> lastFailure = result.message
-                    is KeyResult.Fatal -> return@withContext GeminiOutcome.Failure(
-                        result.message
-                    )
+                    is KeyResult.Rotate -> {
+                        onKeyResult(keyIndex, result.kind)
+                        lastFailure = result.message
+                    }
+                    is KeyResult.Fatal -> {
+                        onKeyResult(keyIndex, result.kind)
+                        return@withContext GeminiOutcome.Failure(
+                            result.message
+                        )
+                    }
                 }
             }
             GeminiOutcome.Failure(
@@ -170,9 +191,15 @@ object GeminiTranslator {
     private sealed interface KeyResult {
         data class Success(val text: String) : KeyResult
         /** This key cannot succeed; try the next one. */
-        data class Rotate(val message: String) : KeyResult
+        data class Rotate(
+            val message: String,
+            val kind: KeyStatusKind
+        ) : KeyResult
         /** Stop entirely (network/server), do not burn remaining keys. */
-        data class Fatal(val message: String) : KeyResult
+        data class Fatal(
+            val message: String,
+            val kind: KeyStatusKind
+        ) : KeyResult
     }
 
     private fun translateWithKey(apiKey: String, sourceText: String): KeyResult {
@@ -186,7 +213,8 @@ object GeminiTranslator {
                 if (networkRetries >= 1) {
                     return KeyResult.Fatal(
                         "Không kết nối được tới Gemini (lỗi mạng). " +
-                            "Kiểm tra kết nối rồi thử lại."
+                            "Kiểm tra kết nối rồi thử lại.",
+                        KeyStatusKind.NETWORK
                     )
                 }
                 networkRetries++
@@ -213,13 +241,20 @@ object GeminiTranslator {
                 // model with the same key before rotating keys.
                 code == 404 -> lastCode = code
                 GeminiTranslation.shouldRotateKey(code) ->
-                    return KeyResult.Rotate(GeminiTranslation.errorMessage(code))
+                    return KeyResult.Rotate(
+                        GeminiTranslation.errorMessage(code),
+                        GeminiTranslation.statusKind(code)
+                    )
                 else -> return KeyResult.Fatal(
-                    GeminiTranslation.errorMessage(code)
+                    GeminiTranslation.errorMessage(code),
+                    GeminiTranslation.statusKind(code)
                 )
             }
         }
-        return KeyResult.Rotate(GeminiTranslation.errorMessage(lastCode))
+        return KeyResult.Rotate(
+            GeminiTranslation.errorMessage(lastCode),
+            GeminiTranslation.statusKind(lastCode)
+        )
     }
 
     private fun postGenerateContent(

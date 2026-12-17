@@ -1,12 +1,16 @@
 package com.basoncao.plantai.feature.settings
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,6 +19,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.History
@@ -45,12 +53,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.basoncao.plantai.BuildConfig
 import com.basoncao.plantai.data.AppSettings
+import com.basoncao.plantai.data.ErrorLog
+import com.basoncao.plantai.data.KeyStatus
+import com.basoncao.plantai.data.KeyStatusKind
+import com.basoncao.plantai.data.KeyStatusLogic
 import com.basoncao.plantai.data.SettingsStore
 import com.basoncao.plantai.ui.components.ApiKeyGuideBlock
 import com.basoncao.plantai.ui.components.ApiKeyLinks
@@ -212,28 +228,49 @@ fun SettingsScreen(
                     )
                     ApiKeySummaryRow(
                         service = "Pl@ntNet — nhận diện cây từ ảnh",
-                        status = if (settings.hasPlantNetKey)
-                            "Đã nhập key"
-                        else
-                            "Chưa nhập key (hoặc dùng máy chủ mặc định)",
+                        status = KeyStatusLogic.summary(
+                            keyCount =
+                                if (settings.hasPlantNetKey) 1 else 0,
+                            statuses =
+                                listOf(settings.plantNetKeyStatus),
+                            emptyText = "Chưa nhập key (hoặc dùng " +
+                                "máy chủ mặc định)"
+                        ),
+                        statusIsError = settings.hasPlantNetKey &&
+                            KeyStatusLogic.hasError(
+                                listOf(settings.plantNetKeyStatus)
+                            ),
                         buttonLabel = "Lấy key Pl@ntNet",
                         url = ApiKeyLinks.PLANTNET
                     )
                     ApiKeySummaryRow(
                         service = "Gemini — dịch bài tiếng Anh sang tiếng Việt",
-                        status = if (settings.geminiKeyMasks.isEmpty())
-                            "Chưa nhập key"
-                        else
-                            "Đã nhập ${settings.geminiKeyMasks.size} key",
+                        status = KeyStatusLogic.summary(
+                            keyCount = settings.geminiKeyMasks.size,
+                            statuses = settings.geminiKeyStatuses,
+                            emptyText = "Chưa nhập key"
+                        ),
+                        statusIsError = KeyStatusLogic.hasError(
+                            settings.geminiKeyStatuses
+                        ),
                         buttonLabel = "Lấy key Gemini",
                         url = ApiKeyLinks.GEMINI
                     )
                     ApiKeySummaryRow(
                         service = "Perenual — dữ liệu chăm sóc cây",
-                        status = if (settings.perenualKeyMask != null)
-                            "Đã nhập key"
-                        else
-                            "Chưa nhập key",
+                        status = KeyStatusLogic.summary(
+                            keyCount =
+                                if (settings.perenualKeyMask != null) 1
+                                else 0,
+                            statuses =
+                                listOf(settings.perenualKeyStatus),
+                            emptyText = "Chưa nhập key"
+                        ),
+                        statusIsError =
+                            settings.perenualKeyMask != null &&
+                                KeyStatusLogic.hasError(
+                                    listOf(settings.perenualKeyStatus)
+                                ),
                         buttonLabel = "Lấy key Perenual",
                         url = ApiKeyLinks.PERENUAL_SIGNUP
                     )
@@ -273,6 +310,18 @@ fun SettingsScreen(
                             )
                         }
                     }
+                    settings.plantNetKeyMask?.let { mask ->
+                        SavedKeyRow(
+                            index = 0,
+                            mask = mask,
+                            status = settings.plantNetKeyStatus,
+                            onDelete = {
+                                scope.launch {
+                                    settingsStore.setPlantNetKey("")
+                                }
+                            }
+                        )
+                    }
                     OutlinedTextField(
                         value = keyInput,
                         onValueChange = { keyInput = it },
@@ -293,12 +342,6 @@ fun SettingsScreen(
                             },
                             shape = RoundedCornerShape(999.dp)
                         ) { Text("Lưu key") }
-                        if (settings.hasPlantNetKey) {
-                            OutlinedButton(
-                                onClick = { scope.launch { settingsStore.setPlantNetKey("") } },
-                                shape = RoundedCornerShape(999.dp)
-                            ) { Text("Xóa key") }
-                        }
                     }
                     OutlinedTextField(
                         value = proxyInput,
@@ -377,24 +420,17 @@ fun SettingsScreen(
                         }
                     }
                     settings.geminiKeyMasks.forEachIndexed { index, mask ->
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                "Key ${index + 1}: $mask",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            OutlinedButton(
-                                onClick = {
-                                    scope.launch {
-                                        settingsStore.removeGeminiKey(index)
-                                    }
-                                },
-                                shape = RoundedCornerShape(999.dp)
-                            ) { Text("Xóa") }
-                        }
+                        SavedKeyRow(
+                            index = index,
+                            mask = mask,
+                            status = settings.geminiKeyStatuses
+                                .getOrElse(index) { KeyStatus() },
+                            onDelete = {
+                                scope.launch {
+                                    settingsStore.removeGeminiKey(index)
+                                }
+                            }
+                        )
                     }
                     OutlinedTextField(
                         value = geminiKeyInput,
@@ -483,6 +519,18 @@ fun SettingsScreen(
                             )
                         }
                     }
+                    settings.perenualKeyMask?.let { mask ->
+                        SavedKeyRow(
+                            index = 0,
+                            mask = mask,
+                            status = settings.perenualKeyStatus,
+                            onDelete = {
+                                scope.launch {
+                                    settingsStore.setPerenualKey("")
+                                }
+                            }
+                        )
+                    }
                     OutlinedTextField(
                         value = perenualKeyInput,
                         onValueChange = { perenualKeyInput = it },
@@ -507,16 +555,6 @@ fun SettingsScreen(
                             },
                             shape = RoundedCornerShape(999.dp)
                         ) { Text("Lưu key") }
-                        if (settings.perenualKeyMask != null) {
-                            OutlinedButton(
-                                onClick = {
-                                    scope.launch {
-                                        settingsStore.setPerenualKey("")
-                                    }
-                                },
-                                shape = RoundedCornerShape(999.dp)
-                            ) { Text("Xóa key") }
-                        }
                     }
                     ApiKeyGuideBlock(
                         buttonLabel = "Mở trang lấy key Perenual",
@@ -576,6 +614,9 @@ fun SettingsScreen(
         if (updateController != null) {
             item { UpdateSection(controller = updateController, scope = scope) }
         }
+
+        item { SectionHeader(title = "Nhật ký lỗi") }
+        item { ErrorLogSection() }
 
         item { SectionHeader(title = "About") }
         item {
@@ -673,7 +714,8 @@ private fun ApiKeySummaryRow(
     service: String,
     status: String,
     buttonLabel: String,
-    url: String
+    url: String,
+    statusIsError: Boolean = false
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     Row(
@@ -689,12 +731,246 @@ private fun ApiKeySummaryRow(
             Text(
                 status,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = if (statusIsError) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
             )
         }
         OutlinedButton(
             onClick = { openExternalUrl(context, url) },
             shape = RoundedCornerShape(999.dp)
         ) { Text(buttonLabel) }
+    }
+}
+
+
+/** "HH:mm dd/MM" for key-status timestamps. */
+private fun formatKeyStatusTime(atMillis: Long): String =
+    java.text.SimpleDateFormat(
+        "HH:mm dd/MM", java.util.Locale("vi", "VN")
+    ).format(java.util.Date(atMillis))
+
+/**
+ * One saved API key: masked label (never the full key), its last
+ * health status with time, and a per-key delete button.
+ */
+@Composable
+private fun SavedKeyRow(
+    index: Int,
+    mask: String,
+    status: KeyStatus,
+    onDelete: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(
+            Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                "Key ${index + 1}: $mask",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                KeyStatusLogic.label(status, ::formatKeyStatusTime),
+                style = MaterialTheme.typography.bodySmall,
+                color = when (status.kind) {
+                    KeyStatusKind.OK ->
+                        MaterialTheme.colorScheme.primary
+                    KeyStatusKind.RATE_LIMITED,
+                    KeyStatusKind.INVALID ->
+                        MaterialTheme.colorScheme.error
+                    KeyStatusKind.NETWORK,
+                    KeyStatusKind.SERVER,
+                    KeyStatusKind.OTHER ->
+                        MaterialTheme.colorScheme.tertiary
+                    KeyStatusKind.UNUSED ->
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+        }
+        OutlinedButton(
+            onClick = onDelete,
+            shape = RoundedCornerShape(999.dp)
+        ) { Text("Xóa") }
+    }
+}
+
+@Composable
+private fun ErrorLogSection() {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var refreshTick by remember { mutableStateOf(0) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val logText = remember(refreshTick, expanded) {
+        if (expanded) ErrorLog.readRecent() else ""
+    }
+    val hasLogs = remember(refreshTick) { ErrorLog.hasLogs() }
+    SettingsGroup {
+        Column(
+            Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Icon(
+                    Icons.Outlined.BugReport, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Nhật ký lỗi",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        when {
+                            ErrorLog.hadCrashLastRun ->
+                                "Lần trước app đã gặp lỗi. Mở nhật ký và " +
+                                    "chia sẻ để được hỗ trợ sửa."
+                            hasLogs ->
+                                "Có lỗi đã ghi trên máy này."
+                            else ->
+                                "Chưa ghi lỗi nào. App tự ghi khi bị " +
+                                    "văng hoặc gặp lỗi quan trọng."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (ErrorLog.hadCrashLastRun) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+            }
+            Text(
+                "Nhật ký chỉ nằm trên máy này, không kèm API key và " +
+                    "không tự gửi đi đâu. Chỉ chia sẻ khi bạn bấm nút.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        expanded = !expanded
+                        if (expanded) ErrorLog.acknowledgeCrash()
+                        refreshTick++
+                    },
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text(if (expanded) "Thu gọn" else "Xem nhật ký")
+                }
+                OutlinedButton(
+                    onClick = {
+                        val text = ErrorLog.readRecent()
+                        if (text.isBlank()) {
+                            message = "Chưa có nhật ký để sao chép."
+                        } else {
+                            clipboard.setText(AnnotatedString(text))
+                            message = "Đã sao chép nhật ký lỗi."
+                        }
+                    },
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.ContentCopy, contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(" Sao chép")
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        val file = ErrorLog.exportFile()
+                        if (file == null) {
+                            message = "Chưa có nhật ký để chia sẻ."
+                        } else {
+                            runCatching {
+                                val uri = androidx.core.content.FileProvider
+                                    .getUriForFile(
+                                        context,
+                                        context.packageName + ".fileprovider",
+                                        file
+                                    )
+                                val intent = android.content.Intent(
+                                    android.content.Intent.ACTION_SEND
+                                ).apply {
+                                    type = "text/plain"
+                                    putExtra(
+                                        android.content.Intent.EXTRA_STREAM, uri
+                                    )
+                                    putExtra(
+                                        android.content.Intent.EXTRA_SUBJECT,
+                                        "Nhật ký lỗi PlantAI"
+                                    )
+                                    addFlags(
+                                        android.content.Intent
+                                            .FLAG_GRANT_READ_URI_PERMISSION
+                                    )
+                                }
+                                context.startActivity(
+                                    android.content.Intent.createChooser(
+                                        intent, "Chia sẻ nhật ký lỗi"
+                                    )
+                                )
+                            }.onFailure {
+                                message = "Không mở được chia sẻ: " +
+                                    (it.message ?: "lỗi không rõ")
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.Share, contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(" Chia sẻ nhật ký")
+                }
+                OutlinedButton(
+                    onClick = {
+                        ErrorLog.clear()
+                        expanded = false
+                        refreshTick++
+                        message = "Đã xóa nhật ký lỗi."
+                    },
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.Delete, contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(" Xóa")
+                }
+            }
+            message?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            if (expanded) {
+                Text(
+                    logText.ifBlank { "Nhật ký trống." },
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = FontFamily.Monospace
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                        .height(320.dp)
+                        .verticalScroll(rememberScrollState())
+                        .horizontalScroll(rememberScrollState())
+                )
+            }
+        }
     }
 }
