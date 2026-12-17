@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,14 +48,14 @@ fun ModelManagerSection(settingsStore: SettingsStore) {
     val manager = remember { ModelManager(context) }
     val settings by settingsStore.settings.collectAsState(initial = AppSettings())
     val scope = rememberCoroutineScope()
-    var manifestInput by remember(settings.modelManifestUrl) {
+    var manifestInput by rememberSaveable(settings.modelManifestUrl) {
         mutableStateOf(settings.modelManifestUrl)
     }
     var available by remember { mutableStateOf<List<ModelManifestEntry>>(emptyList()) }
     var installed by remember { mutableStateOf(manager.installedModels()) }
     var busyId by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf<Float?>(null) }
-    var message by remember { mutableStateOf<String?>(null) }
+    var message by rememberSaveable { mutableStateOf<String?>(null) }
 
     Card(
         shape = RoundedCornerShape(22.dp),

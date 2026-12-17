@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -39,6 +40,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,7 +52,10 @@ import androidx.compose.ui.unit.dp
 import com.basoncao.plantai.BuildConfig
 import com.basoncao.plantai.data.AppSettings
 import com.basoncao.plantai.data.SettingsStore
+import com.basoncao.plantai.ui.components.ApiKeyGuideBlock
+import com.basoncao.plantai.ui.components.ApiKeyLinks
 import com.basoncao.plantai.ui.components.InfoDialog
+import com.basoncao.plantai.ui.components.openExternalUrl
 import com.basoncao.plantai.ui.components.ScreenTitle
 import com.basoncao.plantai.ui.components.SectionHeader
 import com.basoncao.plantai.feature.update.UpdateController
@@ -73,7 +78,10 @@ fun SettingsScreen(
     val settings by settingsStore.settings.collectAsState(initial = AppSettings())
     var dialog by remember { mutableStateOf<DialogContent?>(null) }
     var keyInput by remember { mutableStateOf("") }
-    var proxyInput by remember(settings.plantNetProxyUrl) {
+    // Never rememberSaveable: API keys must not enter saved state.
+    var geminiKeyInput by remember { mutableStateOf("") }
+    var perenualKeyInput by remember { mutableStateOf("") }
+    var proxyInput by rememberSaveable(settings.plantNetProxyUrl) {
         mutableStateOf(settings.plantNetProxyUrl)
     }
     val scope = rememberCoroutineScope()
@@ -82,7 +90,7 @@ fun SettingsScreen(
     ) { }
     val backupManager = remember { com.basoncao.plantai.data.BackupManager(repository) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    var backupMessage by remember { mutableStateOf<String?>(null) }
+    var backupMessage by rememberSaveable { mutableStateOf<String?>(null) }
     val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -132,6 +140,7 @@ fun SettingsScreen(
     }
 
     LazyColumn(
+        state = rememberLazyListState(),
         modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 22.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
@@ -174,6 +183,61 @@ fun SettingsScreen(
                         )
                     }
                 )
+            }
+        }
+
+
+        item { SectionHeader(title = "Hướng dẫn lấy API key") }
+        item {
+            Card(
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
+            ) {
+                Column(
+                    Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        "PlantAI dùng API key miễn phí của chính bạn cho " +
+                            "ba dịch vụ dưới đây. Key được mã hóa bằng " +
+                            "Android Keystore và chỉ nằm trên thiết bị " +
+                            "này: không đưa vào mã nguồn, bản sao lưu " +
+                            "hay gửi qua chat. Bấm nút để mở trang lấy " +
+                            "key chính thức, tạo key rồi dán vào mục " +
+                            "tương ứng ngay bên dưới.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    ApiKeySummaryRow(
+                        service = "Pl@ntNet — nhận diện cây từ ảnh",
+                        status = if (settings.hasPlantNetKey)
+                            "Đã nhập key"
+                        else
+                            "Chưa nhập key (hoặc dùng máy chủ mặc định)",
+                        buttonLabel = "Lấy key Pl@ntNet",
+                        url = ApiKeyLinks.PLANTNET
+                    )
+                    ApiKeySummaryRow(
+                        service = "Gemini — dịch bài tiếng Anh sang tiếng Việt",
+                        status = if (settings.geminiKeyMasks.isEmpty())
+                            "Chưa nhập key"
+                        else
+                            "Đã nhập ${settings.geminiKeyMasks.size} key",
+                        buttonLabel = "Lấy key Gemini",
+                        url = ApiKeyLinks.GEMINI
+                    )
+                    ApiKeySummaryRow(
+                        service = "Perenual — dữ liệu chăm sóc cây",
+                        status = if (settings.perenualKeyMask != null)
+                            "Đã nhập key"
+                        else
+                            "Chưa nhập key",
+                        buttonLabel = "Lấy key Perenual",
+                        url = ApiKeyLinks.PERENUAL_SIGNUP
+                    )
+                }
             }
         }
 
@@ -250,9 +314,232 @@ fun SettingsScreen(
                         shape = RoundedCornerShape(999.dp)
                     ) { Text("Lưu URL máy chủ") }
                     Text(
-                        "Nếu chưa nhập key riêng, PlantAI gọi qua máy chủ mặc định này (key nằm phía máy chủ). Máy chủ chưa triển khai thì hãy nhập key riêng. Tạo key miễn phí tại my.plantnet.org; key chỉ nằm trên thiết bị của bạn, không đưa vào mã nguồn hay bản sao lưu.",
+                        "Nếu chưa nhập key riêng, PlantAI gọi qua máy chủ mặc định này (key nằm phía máy chủ). Máy chủ chưa triển khai thì hãy nhập key riêng ở trên.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    ApiKeyGuideBlock(
+                        buttonLabel = "Mở trang lấy key Pl@ntNet",
+                        url = ApiKeyLinks.PLANTNET,
+                        steps = listOf(
+                            "Bấm nút bên trái để mở my.plantnet.org, " +
+                                "đăng ký tài khoản miễn phí và xác " +
+                                "nhận email.",
+                            "Đăng nhập rồi vào mục cài đặt API key " +
+                                "(trang sẽ mở đúng chỗ này).",
+                            "Bấm tạo/hiện API key, sao chép key.",
+                            "Quay lại PlantAI, dán key vào ô ở trên " +
+                                "và bấm Lưu key."
+                        ),
+                        note = "Gói miễn phí: 500 lượt nhận diện/ngày. " +
+                            "Key lưu mã hóa trên máy này; đừng chia " +
+                            "sẻ key hay gửi key qua chat."
+                    )
+                }
+            }
+        }
+
+
+        item { SectionHeader(title = "Dịch tiếng Việt (Gemini)") }
+        item {
+            Card(
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
+            ) {
+                Column(
+                    Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.Language, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column {
+                            Text(
+                                "API key Gemini của bạn",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                if (settings.geminiKeyMasks.isEmpty())
+                                    "Chưa có key — chưa dịch được bài tiếng Anh"
+                                else
+                                    "Đã lưu ${settings.geminiKeyMasks.size} key " +
+                                        "(mã hóa bằng Android Keystore)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    settings.geminiKeyMasks.forEachIndexed { index, mask ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "Key ${index + 1}: $mask",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        settingsStore.removeGeminiKey(index)
+                                    }
+                                },
+                                shape = RoundedCornerShape(999.dp)
+                            ) { Text("Xóa") }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = geminiKeyInput,
+                        onValueChange = { geminiKeyInput = it },
+                        label = { Text("Dán API key Gemini") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        enabled = geminiKeyInput.isNotBlank(),
+                        onClick = {
+                            scope.launch {
+                                settingsStore.addGeminiKey(geminiKeyInput)
+                                geminiKeyInput = ""
+                            }
+                        },
+                        shape = RoundedCornerShape(999.dp)
+                    ) { Text("Thêm key") }
+                    ApiKeyGuideBlock(
+                        buttonLabel = "Mở trang lấy key Gemini",
+                        url = ApiKeyLinks.GEMINI,
+                        steps = listOf(
+                            "Bấm nút bên trái để mở Google AI Studio " +
+                                "(aistudio.google.com/apikey) và đăng " +
+                                "nhập tài khoản Google.",
+                            "Chấp nhận điều khoản nếu được hỏi; người " +
+                                "dùng mới được tạo sẵn dự án và key.",
+                            "Bấm Create API key, chọn dự án, rồi sao " +
+                                "chép key.",
+                            "Quay lại PlantAI, dán key vào ô ở trên " +
+                                "và bấm Thêm key. Có thể thêm nhiều " +
+                                "key, app sẽ thử lần lượt."
+                        ),
+                        note = "Hạn mức miễn phí của Gemini Flash-Lite " +
+                            "tính theo dự án và có thể thay đổi theo " +
+                            "chính sách của Google: nhiều key trong " +
+                            "cùng một dự án dùng chung hạn mức, nên " +
+                            "hãy dùng key từ các dự án khác nhau mới " +
+                            "tăng được lượt dịch. Key lưu mã hóa trên " +
+                            "máy này; đừng chia sẻ key hay gửi key " +
+                            "qua chat."
+                    )
+                }
+            }
+        }
+
+
+        item { SectionHeader(title = "Chăm sóc cây (Perenual)") }
+        item {
+            Card(
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
+            ) {
+                Column(
+                    Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.Key, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column {
+                            Text(
+                                "API key Perenual của bạn",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                settings.perenualKeyMask?.let {
+                                    "Đã lưu key $it (mã hóa bằng " +
+                                        "Android Keystore)"
+                                } ?: "Chưa có key — chưa có dữ liệu " +
+                                    "chăm sóc ánh sáng, tưới nước, đất",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = perenualKeyInput,
+                        onValueChange = { perenualKeyInput = it },
+                        label = { Text("Dán API key Perenual") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            enabled = perenualKeyInput.isNotBlank(),
+                            onClick = {
+                                scope.launch {
+                                    settingsStore.setPerenualKey(
+                                        perenualKeyInput
+                                    )
+                                    perenualKeyInput = ""
+                                }
+                            },
+                            shape = RoundedCornerShape(999.dp)
+                        ) { Text("Lưu key") }
+                        if (settings.perenualKeyMask != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        settingsStore.setPerenualKey("")
+                                    }
+                                },
+                                shape = RoundedCornerShape(999.dp)
+                            ) { Text("Xóa key") }
+                        }
+                    }
+                    ApiKeyGuideBlock(
+                        buttonLabel = "Mở trang lấy key Perenual",
+                        url = ApiKeyLinks.PERENUAL_SIGNUP,
+                        steps = listOf(
+                            "Bấm nút bên trái để mở trang gói dịch vụ " +
+                                "của Perenual, chọn gói Personal " +
+                                "(Free) và bấm Sign Up.",
+                            "Đăng ký tài khoản miễn phí và đăng nhập.",
+                            "Vào trang tài liệu API " +
+                                "(perenual.com/docs/api) hoặc trang " +
+                                "tài khoản để xem/sao chép API key " +
+                                "của bạn.",
+                            "Quay lại PlantAI, dán key vào ô ở trên " +
+                                "và bấm Lưu key."
+                        ),
+                        note = "Gói miễn phí: 100 lượt/ngày, chỉ dùng " +
+                            "cá nhân; dùng thương mại cần gói trả " +
+                            "phí của Perenual. Mỗi loài xem chi tiết " +
+                            "tốn khoảng 2 lượt, hướng dẫn dài tốn " +
+                            "thêm 1 lượt khi bấm xem. Key lưu mã hóa " +
+                            "trên máy này; đừng chia sẻ key hay gửi " +
+                            "key qua chat."
                     )
                 }
             }
@@ -378,5 +665,36 @@ private fun SettingRow(
             )
         }
         trailing?.invoke()
+    }
+}
+
+@Composable
+private fun ApiKeySummaryRow(
+    service: String,
+    status: String,
+    buttonLabel: String,
+    url: String
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(
+            Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(service, style = MaterialTheme.typography.titleSmall)
+            Text(
+                status,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        OutlinedButton(
+            onClick = { openExternalUrl(context, url) },
+            shape = RoundedCornerShape(999.dp)
+        ) { Text(buttonLabel) }
     }
 }

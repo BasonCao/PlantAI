@@ -2,6 +2,7 @@ package com.basoncao.plantai
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
@@ -90,6 +91,16 @@ fun PlantAiApp() {
     )
     var selected by rememberSaveable { mutableIntStateOf(0) }
     var secondary by rememberSaveable { mutableStateOf<String?>(null) }
+    // True while a child screen owns Back (camera open, species detail):
+    // the child BackHandler closes that layer, this one stays disabled so
+    // one Back press never pops two layers.
+    var childOwnsBack by remember { mutableStateOf(false) }
+
+    // Back hierarchy: secondary screen -> previous tab; other tab -> Home;
+    // Home with nothing open -> default system exit (handler disabled).
+    BackHandler(enabled = !childOwnsBack && (secondary != null || selected != 0)) {
+        if (secondary != null) secondary = null else selected = 0
+    }
     val context = LocalContext.current
     val container = remember { AppContainer(context) }
     val updateController = remember { UpdateController(context) }
@@ -165,10 +176,16 @@ fun PlantAiApp() {
                                         settingsStore = container.settings,
                                         onOpenSettings = { selected = 4 },
                                         onGarden = { selected = 2 },
-                                        onDiagnosis = { secondary = "diagnosis" }
+                                        onDiagnosis = { secondary = "diagnosis" },
+                                        onChildBackStateChange = { childOwnsBack = it }
                                     )
                                     tab == 2 -> GardenScreen(container.repository)
-                                    tab == 3 -> ExploreScreen(container.repository)
+                                    tab == 3 -> ExploreScreen(
+                                        container.repository,
+                                        settingsStore = container.settings,
+                                        onOpenSettings = { selected = 4 },
+                                        onChildBackStateChange = { childOwnsBack = it }
+                                    )
                                     else -> SettingsScreen(
                                         settingsStore = container.settings,
                                         repository = container.repository,

@@ -2,6 +2,7 @@ package com.basoncao.plantai.feature.identification
 
 import android.Manifest
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -54,6 +56,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
@@ -62,6 +65,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -82,7 +86,9 @@ import com.basoncao.plantai.data.SettingsStore
 import com.basoncao.plantai.network.IdentifyOutcome
 import com.basoncao.plantai.network.PlantCandidate
 import com.basoncao.plantai.network.PlantNetRepository
+import com.basoncao.plantai.ui.components.ApiKeyLinks
 import com.basoncao.plantai.ui.components.BotanicalArt
+import com.basoncao.plantai.ui.components.openExternalUrl
 import com.basoncao.plantai.ui.components.ChipRow
 import com.basoncao.plantai.ui.components.CircleIconButton
 import com.basoncao.plantai.ui.components.InfoDialog
@@ -102,6 +108,31 @@ private val Organs = listOf(
     "Toàn cây" to "auto"
 )
 
+/** Saves identification candidates across fold/unfold and process death. */
+private val PlantCandidateListSaver = listSaver<List<PlantCandidate>, String>(
+    save = { list ->
+        list.map { c ->
+            listOf(
+                c.scientificName, c.commonName ?: "", c.family ?: "",
+                c.genus ?: "", c.score.toString(), c.gbifId ?: ""
+            ).joinToString("\u001F")
+        }
+    },
+    restore = { saved ->
+        saved.map { row ->
+            val f = row.split("\u001F")
+            PlantCandidate(
+                scientificName = f.getOrElse(0) { "" },
+                commonName = f.getOrNull(1)?.ifBlank { null },
+                family = f.getOrNull(2)?.ifBlank { null },
+                genus = f.getOrNull(3)?.ifBlank { null },
+                score = f.getOrNull(4)?.toDoubleOrNull() ?: 0.0,
+                gbifId = f.getOrNull(5)?.ifBlank { null }
+            )
+        }
+    }
+)
+
 @Composable
 fun IdentifyScreen(
     repository: PlantRepository,
@@ -109,6 +140,7 @@ fun IdentifyScreen(
     onOpenSettings: () -> Unit,
     onGarden: () -> Unit = {},
     onDiagnosis: () -> Unit = {},
+    onChildBackStateChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -120,10 +152,18 @@ fun IdentifyScreen(
     var startFrontCamera by rememberSaveable { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var processing by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var candidates by remember { mutableStateOf<List<PlantCandidate>>(emptyList()) }
-    var remaining by remember { mutableStateOf<Int?>(null) }
-    var notice by remember { mutableStateOf<String?>(null) }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    var candidates by rememberSaveable(stateSaver = PlantCandidateListSaver) {
+        mutableStateOf<List<PlantCandidate>>(emptyList())
+    }
+    var remaining by rememberSaveable { mutableStateOf<Int?>(null) }
+    var notice by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // Back while the camera is open closes the camera, not the app; report
+    // ownership so the parent tab-level handler stays out of the way.
+    BackHandler(enabled = showCamera) { showCamera = false }
+    LaunchedEffect(showCamera) { onChildBackStateChange(showCamera) }
+    DisposableEffect(Unit) { onDispose { onChildBackStateChange(false) } }
     val favorites by repository.favorites.collectAsState(initial = emptyList())
     val favoriteNames = favorites.map { it.scientificName }.toSet()
 
@@ -210,6 +250,7 @@ fun IdentifyScreen(
     }
 
     LazyColumn(
+        state = rememberLazyListState(),
         modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 22.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
@@ -447,10 +488,20 @@ fun IdentifyScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                OutlinedButton(
-                    onClick = onOpenSettings,
-                    shape = RoundedCornerShape(999.dp)
-                ) { Text("Nhập / kiểm tra API key") }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = onOpenSettings,
+                        shape = RoundedCornerShape(999.dp)
+                    ) { Text("Nhập / kiểm tra API key") }
+                    val context =
+                        androidx.compose.ui.platform.LocalContext.current
+                    OutlinedButton(
+                        onClick = {
+                            openExternalUrl(context, ApiKeyLinks.PLANTNET)
+                        },
+                        shape = RoundedCornerShape(999.dp)
+                    ) { Text("Lấy key Pl@ntNet miễn phí") }
+                }
             }
         }
 

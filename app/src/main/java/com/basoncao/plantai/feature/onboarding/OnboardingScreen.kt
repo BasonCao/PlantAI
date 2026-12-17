@@ -1,5 +1,6 @@
 package com.basoncao.plantai.feature.onboarding
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,6 +62,8 @@ private val Pages = listOf(
 @Composable
 fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
     var page by rememberSaveable { mutableIntStateOf(0) }
+    // Back returns to the previous onboarding page; on page 0 it exits.
+    BackHandler(enabled = page > 0) { page-- }
     val current = Pages[page]
     val isLast = page == Pages.lastIndex
 

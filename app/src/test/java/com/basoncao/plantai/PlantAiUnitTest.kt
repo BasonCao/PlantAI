@@ -7,10 +7,15 @@ import com.basoncao.plantai.data.BackupCodec
 import com.basoncao.plantai.data.BackupFavorite
 import com.basoncao.plantai.data.PlantAiBackup
 import com.basoncao.plantai.feature.care.CareScheduler
+import com.basoncao.plantai.feature.encyclopedia.CommonNames
 import com.basoncao.plantai.feature.identification.ImageMath
 import com.basoncao.plantai.network.GbifSearchResponse
 import com.basoncao.plantai.feature.update.AppVersion
+import com.basoncao.plantai.network.GeminiTranslation
+import com.basoncao.plantai.network.InatLicenses
+import com.basoncao.plantai.network.PerenualCare
 import com.basoncao.plantai.network.PlantNetResponse
+import com.basoncao.plantai.network.WikipediaText
 import org.junit.Assert.assertFalse
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -138,5 +143,262 @@ class PlantAiUnitTest {
         assertNotNull(ImageQuality.qualityProblem(flat, 10, 10))
         val checker = IntArray(100) { i -> if ((i / 10 + i % 10) % 2 == 0) 40 else 210 }
         assertNull(ImageQuality.qualityProblem(checker, 10, 10))
+    }
+
+    @Test
+    fun commonNameNormalizeStripsVietnameseDiacritics() {
+        assertEquals("luoi ho", CommonNames.normalize("Lưỡi Hổ"))
+        assertEquals("luoi ho", CommonNames.normalize("  lưỡi   hổ "))
+        assertEquals("dinh lang", CommonNames.normalize("Đinh lăng"))
+        assertEquals("trau ba la xe", CommonNames.normalize("Trầu bà lá xẻ"))
+    }
+
+    @Test
+    fun commonNameMatchResolvesVietnameseNames() {
+        val luoiHo = CommonNames.match("lưỡi hổ")
+        assertTrue(luoiHo.isNotEmpty())
+        assertEquals("Lưỡi hổ", luoiHo.first().entry.commonName)
+        assertEquals(
+            listOf("Dracaena trifasciata"),
+            luoiHo.first().entry.scientificNames
+        )
+        // Without diacritics and with a leading "cây" it still matches.
+        assertEquals(
+            "Dracaena trifasciata",
+            CommonNames.match("luoi ho").first().entry.scientificNames.first()
+        )
+        assertEquals(
+            "Dracaena trifasciata",
+            CommonNames.match("cây lưỡi hổ").first().entry.scientificNames.first()
+        )
+        assertEquals(
+            "Zamioculcas zamiifolia",
+            CommonNames.match("cây kim tiền").first().entry.scientificNames.first()
+        )
+        assertEquals(
+            "Monstera deliciosa",
+            CommonNames.match("trầu bà lá xẻ").first().entry.scientificNames.first()
+        )
+        // Exact "trầu bà" ranks above the longer "trầu bà lá xẻ".
+        assertEquals(
+            "Epipremnum aureum",
+            CommonNames.match("trầu bà").first().entry.scientificNames.first()
+        )
+        // Alias without diacritics.
+        assertEquals(
+            "Aloe vera",
+            CommonNames.match("lo hoi").first().entry.scientificNames.first()
+        )
+        assertTrue(CommonNames.match("xyzabc").isEmpty())
+        assertTrue(CommonNames.entries.size >= 120)
+        assertTrue(CommonNames.entries.all { it.scientificNames.isNotEmpty() })
+    }
+
+    @Test
+    fun wikipediaAttributionStripsHtml() {
+        assertEquals(
+            "KENPEI",
+            WikipediaText.stripHtml(
+                "<a href=\"//commons.wikimedia.org/wiki/User:KENPEI\">KENPEI</a>"
+            )
+        )
+        assertEquals(
+            "Jane & John",
+            WikipediaText.stripHtml("Jane &amp; <b>John</b>")
+        )
+        assertEquals("", WikipediaText.stripHtml(null))
+        assertEquals(
+            "Ảnh: KENPEI · CC BY-SA 3.0 · Wikimedia Commons",
+            WikipediaText.attribution("KENPEI", "CC BY-SA 3.0")
+        )
+        assertEquals(listOf("vi", "en"), WikipediaText.languageOrder)
+    }
+
+    @Test
+    fun commonsFileNameOnlyForCommonsImages() {
+        assertEquals(
+            "Snake plant.jpg",
+            WikipediaText.commonsFileName(
+                "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/91/" +
+                    "Snake_plant.jpg/330px-Snake_plant.jpg"
+            )
+        )
+        assertEquals(
+            "Sansevieria trifasciata1.jpg",
+            WikipediaText.commonsFileName(
+                "https://upload.wikimedia.org/wikipedia/commons/3/3d/" +
+                    "Sansevieria_trifasciata1.jpg"
+            )
+        )
+        // Local non-free uploads are not Commons files: never displayed.
+        assertNull(
+            WikipediaText.commonsFileName(
+                "https://upload.wikimedia.org/wikipedia/en/a/ab/Fair_use.jpg"
+            )
+        )
+        assertNull(WikipediaText.commonsFileName(null))
+    }
+
+    @Test
+    fun inatLicenseFilterKeepsOpenLicensesOnly() {
+        assertTrue(InatLicenses.isAllowed("cc0"))
+        assertTrue(InatLicenses.isAllowed("cc-by"))
+        assertTrue(InatLicenses.isAllowed("CC-BY-SA"))
+        assertFalse(InatLicenses.isAllowed("cc-by-nc"))
+        assertFalse(InatLicenses.isAllowed("cc-by-nc-sa"))
+        assertFalse(InatLicenses.isAllowed("cc-by-nd"))
+        assertFalse(InatLicenses.isAllowed(null))
+        assertFalse(InatLicenses.isAllowed(""))
+        assertEquals("CC BY-SA", InatLicenses.label("cc-by-sa"))
+    }
+
+    @Test
+    fun geminiTranslationOfferedOnlyForNonVietnamese() {
+        assertTrue(GeminiTranslation.shouldOffer("en"))
+        assertFalse(GeminiTranslation.shouldOffer("vi"))
+        assertFalse(GeminiTranslation.shouldOffer("VI"))
+        assertFalse(GeminiTranslation.shouldOffer(""))
+        assertFalse(GeminiTranslation.shouldOffer(null))
+    }
+
+    @Test
+    fun geminiCacheKeyDependsOnSpeciesAndText() {
+        val a = GeminiTranslation.cacheKey("Dracaena trifasciata", "Hello")
+        assertEquals(
+            a,
+            GeminiTranslation.cacheKey(" dracaena trifasciata ", "Hello")
+        )
+        assertFalse(
+            a == GeminiTranslation.cacheKey("Dracaena trifasciata", "Hello!")
+        )
+        assertFalse(
+            a == GeminiTranslation.cacheKey("Monstera deliciosa", "Hello")
+        )
+    }
+
+    @Test
+    fun geminiKeyRotationStartsAtLastGoodAndWraps() {
+        assertEquals(listOf(0, 1, 2), GeminiTranslation.keyOrder(0, 3))
+        assertEquals(listOf(2, 0, 1), GeminiTranslation.keyOrder(2, 3))
+        // Stale index after keys were removed wraps safely.
+        assertEquals(listOf(1, 0), GeminiTranslation.keyOrder(5, 2))
+        assertEquals(listOf(0), GeminiTranslation.keyOrder(3, 1))
+        assertEquals(emptyList<Int>(), GeminiTranslation.keyOrder(0, 0))
+    }
+
+    @Test
+    fun geminiRotatesOnlyOnQuotaOrInvalidKey() {
+        assertTrue(GeminiTranslation.shouldRotateKey(429))
+        assertTrue(GeminiTranslation.shouldRotateKey(400))
+        assertTrue(GeminiTranslation.shouldRotateKey(403))
+        // Network/server/model errors must not burn the key list.
+        assertFalse(GeminiTranslation.shouldRotateKey(404))
+        assertFalse(GeminiTranslation.shouldRotateKey(500))
+        assertFalse(GeminiTranslation.shouldRotateKey(503))
+        assertTrue(
+            GeminiTranslation.errorMessage(429).contains("hết lượt")
+        )
+        assertTrue(
+            GeminiTranslation.errorMessage(403).contains("không hợp lệ")
+        )
+    }
+
+    @Test
+    fun geminiKeyMaskNeverRevealsKey() {
+        assertEquals(
+            "••••••••a1b2",
+            GeminiTranslation.maskKey("example-gemini-key-a1b2")
+        )
+        assertEquals("••••", GeminiTranslation.maskKey("abc"))
+        assertFalse(
+            GeminiTranslation.maskKey("example-gemini-key-a1b2")
+                .contains("example")
+        )
+    }
+
+    @Test
+    fun perenualEnumTranslationToVietnamese() {
+        assertEquals("Nắng trực tiếp", PerenualCare.sunlightVi("full sun"))
+        assertEquals(
+            "Bóng râm một phần", PerenualCare.sunlightVi("Part shade")
+        )
+        assertEquals(
+            "Thường xuyên", PerenualCare.wateringVi("Frequent")
+        )
+        assertEquals("Ít", PerenualCare.wateringVi("minimum"))
+        assertEquals("Trung bình", PerenualCare.careLevelVi("Medium"))
+        assertEquals("Lâu năm", PerenualCare.cycleVi("Perennial"))
+        assertEquals(
+            "Thoát nước tốt", PerenualCare.soilVi("Well-drained")
+        )
+        // Unknown values stay as-is instead of being invented.
+        assertEquals("Sandy Clay", PerenualCare.soilVi("Sandy Clay"))
+        assertNull(PerenualCare.wateringVi(null))
+        assertNull(PerenualCare.wateringVi("  "))
+    }
+
+    @Test
+    fun perenualPremiumPlaceholdersAreMissingData() {
+        assertNull(
+            PerenualCare.cleanValue(
+                "Upgrade to Premium to unlock this data"
+            )
+        )
+        assertEquals(
+            listOf("full sun"),
+            PerenualCare.cleanList(
+                listOf("full sun", "Premium only", "")
+            )
+        )
+        assertNull(PerenualCare.sunlightVi("Upgrade to Supreme"))
+    }
+
+    @Test
+    fun perenualMatchesExactScientificNameOnly() {
+        assertTrue(
+            PerenualCare.matchesSpecies(
+                "Dracaena trifasciata",
+                listOf("Dracaena trifasciata")
+            )
+        )
+        assertTrue(
+            PerenualCare.matchesSpecies(
+                " dracaena  trifasciata ",
+                listOf("Dracaena trifasciata")
+            )
+        )
+        // Cultivar records never stand in for the plain species.
+        assertFalse(
+            PerenualCare.matchesSpecies(
+                "Dracaena trifasciata",
+                listOf("Dracaena trifasciata 'Laurentii'")
+            )
+        )
+        // Near species are rejected.
+        assertFalse(
+            PerenualCare.matchesSpecies(
+                "Brassavola nodosa",
+                listOf("Brassavola cucullata")
+            )
+        )
+        assertFalse(
+            PerenualCare.matchesSpecies("Brassavola nodosa", emptyList())
+        )
+    }
+
+    @Test
+    fun perenualErrorMessages() {
+        assertTrue(
+            PerenualCare.errorMessage(429).contains("hết lượt")
+        )
+        assertTrue(
+            PerenualCare.errorMessage(401).contains("không hợp lệ")
+        )
+        assertTrue(
+            PerenualCare.errorMessage(403).contains("không hợp lệ")
+        )
+        assertTrue(
+            PerenualCare.errorMessage(503).contains("Máy chủ")
+        )
     }
 }

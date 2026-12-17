@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowBack
@@ -31,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,6 +51,33 @@ import com.basoncao.plantai.ui.components.ScreenTitle
 import kotlinx.coroutines.launch
 import java.io.File
 
+/** Saves the triage result across fold/unfold and process death. */
+private val TriageOutcomeSaver = mapSaver<TriageOutcome?>(
+    save = { outcome ->
+        when (outcome) {
+            null -> emptyMap()
+            is TriageOutcome.Uncertain -> mapOf("kind" to "uncertain", "reason" to outcome.reason)
+            is TriageOutcome.Preliminary -> mapOf(
+                "kind" to "preliminary", "label" to outcome.label,
+                "confidence" to outcome.confidence.toString(),
+                "modelId" to outcome.modelId, "modelVersion" to outcome.modelVersion
+            )
+        }
+    },
+    restore = { saved ->
+        when (saved["kind"]) {
+            "uncertain" -> TriageOutcome.Uncertain(saved["reason"] as? String ?: "")
+            "preliminary" -> TriageOutcome.Preliminary(
+                label = saved["label"] as? String ?: "",
+                confidence = (saved["confidence"] as? String)?.toDoubleOrNull() ?: 0.0,
+                modelId = saved["modelId"] as? String ?: "",
+                modelVersion = saved["modelVersion"] as? String ?: ""
+            )
+            else -> null
+        }
+    }
+)
+
 @Composable
 fun DiagnosisScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -56,8 +85,10 @@ fun DiagnosisScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val triage = remember { DiseaseTriage(ModelManager(context)) }
     var imagePath by rememberSaveable { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
-    var outcome by remember { mutableStateOf<TriageOutcome?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var outcome by rememberSaveable(stateSaver = TriageOutcomeSaver) {
+        mutableStateOf<TriageOutcome?>(null)
+    }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
 
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -76,6 +107,7 @@ fun DiagnosisScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     }
 
     LazyColumn(
+        state = rememberLazyListState(),
         modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 22.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
