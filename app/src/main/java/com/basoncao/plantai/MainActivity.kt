@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.basoncao.plantai.data.AppContainer
 import com.basoncao.plantai.data.AppSettings
+import com.basoncao.plantai.feature.care.CareReminderWorker
 import com.basoncao.plantai.feature.diagnosis.DiagnosisScreen
 import com.basoncao.plantai.feature.encyclopedia.ExploreScreen
 import com.basoncao.plantai.feature.garden.GardenScreen
@@ -82,6 +84,10 @@ fun PlantAiApp() {
     val systemDark = isSystemInDarkTheme()
     val darkTheme = settings.darkTheme ?: systemDark
     val scope = rememberCoroutineScope()
+    LaunchedEffect(settings.careNotifications) {
+        if (settings.careNotifications) CareReminderWorker.schedule(context)
+        else CareReminderWorker.cancel(context)
+    }
 
     PlantAITheme(darkTheme = darkTheme) {
         Surface(

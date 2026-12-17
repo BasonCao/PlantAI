@@ -2,6 +2,7 @@ package com.basoncao.plantai.data
 
 import com.basoncao.plantai.feature.care.CareScheduler
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 class PlantRepository(private val db: PlantDatabase) {
 
@@ -90,6 +91,13 @@ class PlantRepository(private val db: PlantDatabase) {
             )
         )
     }
+
+    suspend fun identificationsSnapshot(): List<IdentificationEntity> =
+        identifications.first()
+
+    suspend fun gardenSnapshot(): List<GardenPlantEntity> = gardenPlants.first()
+
+    suspend fun favoritesSnapshot(): List<FavoriteEntity> = favorites.first()
 
     suspend fun dueCareTasks(until: Long): List<CareTaskEntity> =
         db.gardenDao().pendingTasksUntil(until)
