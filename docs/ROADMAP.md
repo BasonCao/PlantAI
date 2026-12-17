@@ -1,14 +1,15 @@
 # PlantAI implementation roadmap
 
-## M0 — Project foundation (current)
+## M0 — Project foundation (done)
 - Kotlin/Compose Android shell, Vietnamese navigation tabs.
 - Gradle version catalog and CI debug build.
 - Release workflow scaffold; signing intentionally deferred pending owner keystore.
 
-## M1 — UX and persistence
-- Extract feature packages and design system.
-- Room entities/DAOs for plants, identifications, candidates, garden, care tasks/logs, diagnoses, photos and downloaded models.
-- DataStore settings, migrations, backup/export/import.
+## M1 — Architecture and storage (done, alpha02)
+- Feature packages: home, identification, diagnosis, encyclopedia, garden, care, history, settings, plus data/network/ai layers; iOS-inspired botanical design system (light/dark, foldable-adaptive).
+- Room entities/DAOs for identifications, garden plants, care tasks and favorites; history, favorites and My Garden (add/edit/delete, care schedule) run on real local data.
+- DataStore settings (theme, care notifications, model manifest URL); Pl@ntNet API key entered by the user and encrypted with Android Keystore.
+- Backup/export/import moved to M7.
 
 ## M2 — Plant identification
 - CameraX capture and Android Photo Picker.

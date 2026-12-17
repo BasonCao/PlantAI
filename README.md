@@ -2,9 +2,9 @@
 
 PlantAI is an open-source Android plant companion, built with Kotlin and Jetpack Compose. The long-term product scope includes plant identification, plant disease triage, a Vietnamese plant encyclopedia, personal garden, care reminders, exploration, and hybrid offline/online AI.
 
-## Current status: Alpha foundation
+## Current status: Alpha — M1 architecture & storage
 
-This repository currently contains the Android application foundation, Vietnamese Compose UI shell, navigation tabs, Gradle dependency catalog, and GitHub Actions build workflows. Camera capture, gallery import, PlantNet API, offline inference, Room persistence, disease models, care scheduling, and backup are planned milestones and are **not yet implemented**.
+This repository currently contains the Android application foundation and the redesigned iOS-inspired botanical Compose UI (light/dark design system, five tabs: Home, Identify, My Garden, Explore, Settings; theme, components and screens split into `ui/theme`, `ui/components` and `ui/screens`), the Gradle dependency catalog, and GitHub Actions build workflows. Screens show honest empty states where data/AI are not connected yet; botanical placeholder artwork is vector-drawn until licensed plant photography is available. Room persistence (identification history, favorites, My Garden plants and care tasks), DataStore settings and Keystore-encrypted storage of the user-entered Pl@ntNet API key are implemented (M1). Camera capture, gallery import, Pl@ntNet/GBIF networking, offline inference, disease models, care notifications and backup are later milestones and are **not yet implemented**.
 
 ## Requirements
 
@@ -25,7 +25,7 @@ APK output: `app/build/outputs/apk/debug/`.
 
 - UI: Jetpack Compose + Material 3
 - App structure: feature-oriented packages, MVVM and Clean Architecture boundaries
-- Local data: Room + DataStore (dependencies staged; repositories/schema are next milestone)
+- Local data: Room + DataStore with feature packages (`feature/home`, `feature/identification`, `feature/diagnosis`, `feature/encyclopedia`, `feature/garden`, `feature/care`, `feature/history`, `feature/settings`) plus `data`, `network` and `ai` layers
 - Camera: CameraX (dependency staged)
 - AI runtime: LiteRT (dependency staged; no model weights included)
 - Online plant identification: provider adapter for Pl@ntNet (integration pending)
