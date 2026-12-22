@@ -118,8 +118,8 @@ fun DiagnosisScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     Icon(Icons.Outlined.ArrowBack, contentDescription = "Quay lại")
                 }
                 ScreenTitle(
-                    title = "Disease Check",
-                    subtitle = "Sàng lọc dấu hiệu bệnh trên lá bằng model trên thiết bị."
+                    title = "Kiểm tra bệnh",
+                    subtitle = "Sàng lọc dấu hiệu bệnh trên lá bằng mô hình trên thiết bị."
                 )
             }
         }
@@ -224,7 +224,7 @@ fun DiagnosisScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                                     style = MaterialTheme.typography.titleLarge
                                 )
                                 Text(
-                                    "Độ tin cậy ${(result.confidence * 100).toInt()}% · model ${result.modelId} v${result.modelVersion}",
+                                    "Độ tin cậy ${(result.confidence * 100).toInt()}% · mô hình ${result.modelId} v${result.modelVersion}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
