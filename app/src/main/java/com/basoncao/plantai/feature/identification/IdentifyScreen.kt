@@ -83,6 +83,7 @@ import com.basoncao.plantai.data.GardenPlantEntity
 import com.basoncao.plantai.data.IdentificationEntity
 import com.basoncao.plantai.data.PlantRepository
 import com.basoncao.plantai.data.SettingsStore
+import com.basoncao.plantai.feature.encyclopedia.VietnameseNames
 import com.basoncao.plantai.network.IdentifyOutcome
 import com.basoncao.plantai.network.PlantCandidate
 import com.basoncao.plantai.network.PlantNetRepository
@@ -271,7 +272,9 @@ fun IdentifyScreen(
                             organ = organ,
                             imagePath = savedPath,
                             topScientificName = top.scientificName,
-                            topCommonName = top.commonName,
+                            topCommonName = VietnameseNames
+                                .fromDictionary(listOf(top.scientificName))
+                                ?.name ?: top.commonName,
                             family = top.family,
                             genus = top.genus,
                             confidence = top.score,
@@ -301,7 +304,7 @@ fun IdentifyScreen(
     ) {
         item {
             ScreenTitle(
-                title = "Identify",
+                title = "Nhận diện",
                 subtitle = "Chụp hoặc chọn một ảnh rõ nét, ưu tiên một bộ phận cây ở khoảng cách gần."
             )
         }
@@ -371,7 +374,7 @@ fun IdentifyScreen(
 
         item {
             SegmentedPill(
-                options = listOf("Identify", "Plant Care", "Diagnose"),
+                options = listOf("Nhận diện", "Chăm sóc", "Chẩn đoán"),
                 selectedIndex = 0,
                 onSelect = { index ->
                     when (index) {
@@ -616,14 +619,32 @@ fun IdentifyScreen(
                             verticalAlignment = Alignment.Top
                         ) {
                             Column(Modifier.weight(1f)) {
+                                val vietnameseName = VietnameseNames
+                                    .fromDictionary(
+                                        listOf(candidate.scientificName)
+                                    )?.name
                                 Text(
-                                    candidate.commonName ?: candidate.scientificName,
+                                    vietnameseName
+                                        ?: candidate.commonName
+                                        ?: candidate.scientificName,
                                     style = MaterialTheme.typography.titleLarge
                                 )
                                 Text(
                                     candidate.scientificName, style = ScientificNameStyle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                if (vietnameseName != null &&
+                                    !candidate.commonName.isNullOrBlank() &&
+                                    candidate.commonName != vietnameseName
+                                ) {
+                                    Text(
+                                        candidate.commonName,
+                                        style = MaterialTheme.typography
+                                            .bodySmall,
+                                        color = MaterialTheme.colorScheme
+                                            .onSurfaceVariant
+                                    )
+                                }
                             }
                             Text(
                                 "${(candidate.score * 100).toInt()}%",
@@ -649,7 +670,10 @@ fun IdentifyScreen(
                                 onClick = {
                                     scope.launch {
                                         repository.toggleFavorite(
-                                            candidate.scientificName, candidate.commonName,
+                                            candidate.scientificName,
+                                            VietnameseNames.fromDictionary(
+                                                listOf(candidate.scientificName)
+                                            )?.name ?: candidate.commonName,
                                             candidate.family,
                                             candidate.gbifId?.toLongOrNull(), !isFavorite
                                         )
@@ -672,19 +696,26 @@ fun IdentifyScreen(
                             color = MaterialTheme.colorScheme.primary
                         )
                         PrimaryPillButton(
-                            text = "+  Add to garden",
+                            text = "+  Thêm vào vườn",
                             onClick = {
                                 scope.launch {
                                     repository.addGardenPlant(
                                         GardenPlantEntity(
-                                            name = candidate.commonName
+                                            name = VietnameseNames
+                                                .fromDictionary(
+                                                    listOf(
+                                                        candidate
+                                                            .scientificName
+                                                    )
+                                                )?.name
+                                                ?: candidate.commonName
                                                 ?: candidate.scientificName,
                                             scientificName = candidate.scientificName,
                                             addedAt = System.currentTimeMillis(),
                                             photoPath = imagePath
                                         )
                                     )
-                                    notice = "Đã lưu cây vào My Garden."
+                                    notice = "Đã lưu cây vào Vườn của tôi."
                                 }
                             }
                         )
