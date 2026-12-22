@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.basoncao.plantai.data.CareTaskEntity
+import com.basoncao.plantai.feature.encyclopedia.VietnameseNames
 import com.basoncao.plantai.data.GardenPlantEntity
 import com.basoncao.plantai.data.PlantRepository
 import com.basoncao.plantai.feature.care.CareScheduler
@@ -84,7 +85,7 @@ fun GardenScreen(
     ) {
         item {
             ScreenTitle(
-                title = "My Garden",
+                title = "Vườn của tôi",
                 subtitle = "Những cây bạn đang chăm sóc, kèm lịch tưới nước và bón phân."
             )
         }
@@ -243,6 +244,19 @@ private fun PlantCard(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(plant.name, style = MaterialTheme.typography.titleLarge)
+                    plant.scientificName?.let { scientific ->
+                        VietnameseNames.fromDictionary(listOf(scientific))
+                            ?.name
+                            ?.takeIf { it != plant.name }
+                            ?.let { vietnameseName ->
+                                Text(
+                                    vietnameseName,
+                                    style = MaterialTheme.typography
+                                        .titleMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                    }
                     plant.scientificName?.takeIf { it.isNotBlank() }?.let {
                         Text(
                             it, style = ScientificNameStyle,
