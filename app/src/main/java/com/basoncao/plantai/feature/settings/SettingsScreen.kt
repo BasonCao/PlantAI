@@ -163,12 +163,12 @@ fun SettingsScreen(
     ) {
         item {
             ScreenTitle(
-                title = "Settings",
-                subtitle = "Tùy chỉnh giao diện, nhận diện, model AI và dữ liệu."
+                title = "Cài đặt",
+                subtitle = "Tùy chỉnh giao diện, nhận diện, mô hình AI và dữ liệu."
             )
         }
 
-        item { SectionHeader(title = "General") }
+        item { SectionHeader(title = "Chung") }
         item {
             SettingsGroup {
                 SettingRow(
@@ -583,10 +583,10 @@ fun SettingsScreen(
             }
         }
 
-        item { SectionHeader(title = "AI & Models") }
+        item { SectionHeader(title = "AI và mô hình") }
         item { com.basoncao.plantai.ai.ModelManagerSection(settingsStore) }
 
-        item { SectionHeader(title = "Data") }
+        item { SectionHeader(title = "Dữ liệu") }
         item {
             SettingsGroup {
                 SettingRow(
@@ -618,7 +618,7 @@ fun SettingsScreen(
         item { SectionHeader(title = "Nhật ký lỗi") }
         item { ErrorLogSection() }
 
-        item { SectionHeader(title = "About") }
+        item { SectionHeader(title = "Giới thiệu") }
         item {
             SettingsGroup {
                 SettingRow(
@@ -628,7 +628,7 @@ fun SettingsScreen(
                 Divider()
                 SettingRow(
                     Icons.Outlined.PlayCircleOutline, "Xem lại giới thiệu",
-                    "Màn chào Plant identification / care / disease check",
+                    "Màn chào nhận diện / chăm sóc / kiểm tra bệnh",
                     onClick = onReplayOnboarding
                 )
                 Divider()
