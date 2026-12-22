@@ -13,6 +13,9 @@ import com.basoncao.plantai.data.PlantAiBackup
 import com.basoncao.plantai.feature.care.CareScheduler
 import com.basoncao.plantai.feature.encyclopedia.CommonNames
 import com.basoncao.plantai.feature.encyclopedia.SpeciesDetailRouting
+import com.basoncao.plantai.feature.encyclopedia.VietnameseNameSource
+import com.basoncao.plantai.feature.encyclopedia.VietnameseNames
+import com.basoncao.plantai.network.GbifVernacularName
 import com.basoncao.plantai.network.GbifSpecies
 import com.basoncao.plantai.feature.identification.ImageMath
 import com.basoncao.plantai.network.GbifSearchResponse
@@ -230,8 +233,8 @@ class PlantAiUnitTest {
         assertTrue(luoiHo.isNotEmpty())
         assertEquals("Lưỡi hổ", luoiHo.first().entry.commonName)
         assertEquals(
-            listOf("Dracaena trifasciata"),
-            luoiHo.first().entry.scientificNames
+            "Dracaena trifasciata",
+            luoiHo.first().entry.scientificNames.first()
         )
         // Without diacritics and with a leading "cây" it still matches.
         assertEquals(
@@ -263,6 +266,86 @@ class PlantAiUnitTest {
         assertTrue(CommonNames.match("xyzabc").isEmpty())
         assertTrue(CommonNames.entries.size >= 120)
         assertTrue(CommonNames.entries.all { it.scientificNames.isNotEmpty() })
+    }
+
+    @Test
+    fun vietnameseNameReverseLookupAndSourcePriority() {
+        // Dictionary reverse lookup, incl. synonym and authorship.
+        assertEquals(
+            "Kiều hùng đầu đỏ",
+            CommonNames.reverseLookup(
+                listOf("Calliandra haematocephala Hassk.")
+            )
+        )
+        assertEquals(
+            "Bớp bớp",
+            CommonNames.reverseLookup(listOf("Chromolaena odorata"))
+        )
+        assertEquals(
+            "Trầu bà vàng",
+            CommonNames.reverseLookup(listOf("Epipremnum aureum"))
+        )
+        assertEquals(
+            "Lưỡi hổ",
+            CommonNames.reverseLookup(listOf("Sansevieria trifasciata"))
+        )
+        // Genus-only dictionary entries are not claimed for a species.
+        assertNull(
+            CommonNames.reverseLookup(listOf("Aglaonema pictum"))
+        )
+        // Dictionary wins over GBIF and Wikipedia.
+        val dict = VietnameseNames.resolve(
+            scientificNames = listOf("Epipremnum aureum"),
+            gbifVernacularNames = listOf(
+                GbifVernacularName("Tên GBIF", "vi")
+            ),
+            wikipediaLanguage = "vi",
+            wikipediaTitle = "Trầu bà vàng"
+        )
+        assertEquals("Trầu bà vàng", dict?.name)
+        assertEquals(VietnameseNameSource.DICTIONARY, dict?.source)
+        // GBIF Vietnamese vernacular next; English names ignored.
+        val gbif = VietnameseNames.resolve(
+            scientificNames = listOf("Unknownia exemplaris"),
+            gbifVernacularNames = listOf(
+                GbifVernacularName("Example plant", "en"),
+                GbifVernacularName("Cây ví dụ", "vie")
+            )
+        )
+        assertEquals("Cây ví dụ", gbif?.name)
+        assertEquals(VietnameseNameSource.GBIF, gbif?.source)
+        // Vietnamese Wikipedia title last.
+        val wiki = VietnameseNames.resolve(
+            scientificNames = listOf("Unknownia exemplaris"),
+            wikipediaLanguage = "vi",
+            wikipediaTitle = "Cây ví dụ"
+        )
+        assertEquals("Cây ví dụ", wiki?.name)
+        assertEquals(VietnameseNameSource.WIKIPEDIA, wiki?.source)
+        // Scientific-name title / higher-taxon title / English article
+        // never become a fake Vietnamese name.
+        assertNull(
+            VietnameseNames.resolve(
+                scientificNames = listOf("Calliandra haematocephala"),
+                wikipediaLanguage = "vi",
+                wikipediaTitle = "Calliandra haematocephala"
+            )?.takeIf { it.source == VietnameseNameSource.WIKIPEDIA }
+        )
+        assertNull(
+            VietnameseNames.wikipediaVietnameseTitle(
+                "vi", "Chi Calliandra", listOf("Calliandra haematocephala")
+            )
+        )
+        assertNull(
+            VietnameseNames.wikipediaVietnameseTitle(
+                "en", "Red powder puff", listOf("Calliandra haematocephala")
+            )
+        )
+        assertNull(
+            VietnameseNames.resolve(
+                scientificNames = listOf("Unknownia exemplaris")
+            )
+        )
     }
 
     @Test
