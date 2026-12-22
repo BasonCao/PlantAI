@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.basoncao.plantai.data.PlantRepository
+import com.basoncao.plantai.feature.encyclopedia.VietnameseNames
 import com.basoncao.plantai.ui.components.EmptyStateCard
 import com.basoncao.plantai.ui.components.LazyKeys
 import com.basoncao.plantai.ui.components.ScreenTitle
@@ -94,7 +95,10 @@ fun HistoryScreen(
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Text(
-                                item.topCommonName ?: item.topScientificName,
+                                VietnameseNames.fromDictionary(
+                                    listOf(item.topScientificName)
+                                )?.name ?: item.topCommonName
+                                    ?: item.topScientificName,
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
@@ -118,7 +122,10 @@ fun HistoryScreen(
                         IconButton(onClick = {
                             scope.launch {
                                 repository.toggleFavorite(
-                                    item.topScientificName, item.topCommonName,
+                                    item.topScientificName,
+                                    VietnameseNames.fromDictionary(
+                                        listOf(item.topScientificName)
+                                    )?.name ?: item.topCommonName,
                                     item.family, null, !isFavorite
                                 )
                             }
