@@ -88,11 +88,11 @@ private data class TabItem(val index: Int, val title: String, val icon: ImageVec
 fun PlantAiApp() {
     // Visual order: Home, My Garden, [raised scan = Identify], Explore, Settings.
     val tabs = listOf(
-        TabItem(0, "Home", Icons.Outlined.Home),
-        TabItem(2, "My Garden", Icons.Outlined.Yard),
-        TabItem(1, "Identify", Icons.Outlined.CenterFocusStrong),
-        TabItem(3, "Explore", Icons.Outlined.Explore),
-        TabItem(4, "Settings", Icons.Outlined.Settings)
+        TabItem(0, "Trang chủ", Icons.Outlined.Home),
+        TabItem(2, "Vườn của tôi", Icons.Outlined.Yard),
+        TabItem(1, "Nhận diện", Icons.Outlined.CenterFocusStrong),
+        TabItem(3, "Khám phá", Icons.Outlined.Explore),
+        TabItem(4, "Cài đặt", Icons.Outlined.Settings)
     )
     var selected by rememberSaveable { mutableIntStateOf(0) }
     var secondary by rememberSaveable { mutableStateOf<String?>(null) }
@@ -355,7 +355,7 @@ private fun FloatingPillNav(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     Icons.Outlined.CenterFocusStrong,
-                    contentDescription = "Identify",
+                    contentDescription = "Nhận diện",
                     tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(28.dp)
                 )
