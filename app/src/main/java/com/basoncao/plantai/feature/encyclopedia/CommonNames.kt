@@ -27,9 +27,9 @@ object CommonNames {
 
     val entries: List<CommonNameEntry> = listOf(
         // ---- Cây trong nhà / cây cảnh ----
-        entry("Lưỡi hổ", "Dracaena trifasciata"),
+        entry("Lưỡi hổ", "Dracaena trifasciata", "Sansevieria trifasciata", "Lưỡi cọp"),
         entry("Kim tiền", "Zamioculcas zamiifolia", "Kim phát tài"),
-        entry("Trầu bà", "Epipremnum aureum"),
+        entry("Trầu bà vàng", "Epipremnum aureum", "Trầu bà"),
         entry("Trầu bà lá xẻ", "Monstera deliciosa"),
         entry("Phát tài", "Dracaena fragrans"),
         entry("Thiết mộc lan", "Dracaena fragrans"),
@@ -217,7 +217,18 @@ object CommonNames {
         entry("Ba kích", "Morinda officinalis"),
         entry("Đương quy", "Angelica sinensis"),
         entry("Hoàng kỳ", "Astragalus mongholicus"),
-        entry("Dây thìa canh", "Gymnema sylvestre")
+        entry("Dây thìa canh", "Gymnema sylvestre"),
+
+        // ---- Bổ sung từ nguồn tiếng Việt đã kiểm chứng ----
+        // Bớp bớp: tiêu đề bài Wikipedia tiếng Việt cho Chromolaena odorata.
+        entry("Bớp bớp", "Chromolaena odorata", "Cỏ Lào"),
+        // Kiều hùng đầu đỏ: danh sách cây xanh đô thị TP.HCM của
+        // Trường Đại học Nông Lâm TP.HCM (Calliandra haematocephala);
+        // GBIF và Wikipedia tiếng Việt chưa có tên Việt cho loài này.
+        entry(
+            "Kiều hùng đầu đỏ", "Calliandra haematocephala",
+            "Kiều hùng", "Điệp lào"
+        )
     )
 
     private fun entry(
@@ -255,6 +266,45 @@ object CommonNames {
             .replace(Regex("[^a-z0-9]+"), " ")
             .trim()
             .replace(Regex(" +"), " ")
+    }
+
+    /**
+     * Reverse lookup: Vietnamese common name for a scientific name
+     * (accepted name or synonym). Exact full-name match only, so a
+     * genus-level entry ("Phú quý" -> Aglaonema) is never claimed for
+     * an arbitrary species in that genus. Authorship after the
+     * binomial ("Calliandra haematocephala Hassk.") is ignored.
+     */
+    fun reverseLookup(scientificNames: List<String>): String? {
+        val targets = scientificNames
+            .map { canonicalScientific(it) }
+            .filter { it.isNotBlank() }
+            .toSet()
+        if (targets.isEmpty()) return null
+        for (entry in entries) {
+            if (entry.scientificNames.any {
+                    canonicalScientific(it) in targets
+                }
+            ) {
+                return entry.commonName
+            }
+        }
+        return null
+    }
+
+    /** "Genus species Author" -> "genus species"; "Genus" -> "genus". */
+    fun canonicalScientific(name: String): String {
+        val words = name.trim().split(Regex("\\s+"))
+            .filter { it.isNotBlank() }
+        if (words.isEmpty()) return ""
+        val genus = words.first().trim('(', ')', ',')
+        val epithet = words.getOrNull(1)
+            ?.takeIf { word ->
+                word.all { it.isLowerCase() || it == '-' } &&
+                    word !in setOf("var.", "subsp.", "f.")
+            }
+        return listOfNotNull(genus, epithet)
+            .joinToString(" ").lowercase()
     }
 
     /**

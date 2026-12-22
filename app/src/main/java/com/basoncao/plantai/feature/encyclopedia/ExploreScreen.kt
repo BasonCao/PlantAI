@@ -198,29 +198,28 @@ fun SpeciesDetailHost(
             onOpenSettings = onOpenSettings,
             isFavorite = currentDetail.species.displayName in favoriteNames,
             onBack = onBack,
-            onToggleFavorite = { makeFavorite ->
+            onToggleFavorite = { makeFavorite, vietnameseName ->
                 scope.launch {
                     repository.toggleFavorite(
                         currentDetail.species.displayName,
-                        currentDetail.vernacularNames.firstOrNull()?.vernacularName,
+                        vietnameseName,
                         currentDetail.species.family.ifBlank { null },
                         currentDetail.species.id,
                         makeFavorite
                     )
                 }
             },
-            onAddToGarden = {
+            onAddToGarden = { vietnameseName ->
                 scope.launch {
                     repository.addGardenPlant(
                         GardenPlantEntity(
-                            name = currentDetail.vernacularNames
-                                .firstOrNull()?.vernacularName
+                            name = vietnameseName
                                 ?: currentDetail.species.displayName,
                             scientificName = currentDetail.species.displayName,
                             addedAt = System.currentTimeMillis()
                         )
                     )
-                    notice = "Đã lưu cây vào My Garden."
+                    notice = "Đã lưu cây vào Vườn của tôi."
                 }
             },
             notice = notice,
@@ -428,29 +427,28 @@ fun ExploreScreen(
             onOpenSettings = onOpenSettings,
             isFavorite = currentDetail.species.displayName in favoriteNames,
             onBack = { detail = null; detailKey = null },
-            onToggleFavorite = { makeFavorite ->
+            onToggleFavorite = { makeFavorite, vietnameseName ->
                 scope.launch {
                     repository.toggleFavorite(
                         currentDetail.species.displayName,
-                        currentDetail.vernacularNames.firstOrNull()?.vernacularName,
+                        vietnameseName,
                         currentDetail.species.family.ifBlank { null },
                         currentDetail.species.id,
                         makeFavorite
                     )
                 }
             },
-            onAddToGarden = {
+            onAddToGarden = { vietnameseName ->
                 scope.launch {
                     repository.addGardenPlant(
                         GardenPlantEntity(
-                            name = currentDetail.vernacularNames
-                                .firstOrNull()?.vernacularName
+                            name = vietnameseName
                                 ?: currentDetail.species.displayName,
                             scientificName = currentDetail.species.displayName,
                             addedAt = System.currentTimeMillis()
                         )
                     )
-                    notice = "Đã lưu cây vào My Garden."
+                    notice = "Đã lưu cây vào Vườn của tôi."
                 }
             },
             notice = notice,
@@ -468,7 +466,7 @@ fun ExploreScreen(
     ) {
         item {
             ScreenTitle(
-                title = "Explore",
+                title = "Khám phá",
                 subtitle = "Bách khoa thực vật từ GBIF: tra cứu theo tên thông thường, tên khoa học, họ hoặc chi."
             )
         }
@@ -579,7 +577,10 @@ fun ExploreScreen(
                     onToggleFavorite = { makeFavorite ->
                         scope.launch {
                             repository.toggleFavorite(
-                                species.displayName, null,
+                                species.displayName,
+                                VietnameseNames.fromDictionary(
+                                    listOf(species.displayName)
+                                )?.name,
                                 species.family.ifBlank { null }, species.id, makeFavorite
                             )
                         }
@@ -621,7 +622,9 @@ fun ExploreScreen(
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            fav.commonName ?: fav.scientificName,
+                            VietnameseNames.fromDictionary(
+                                listOf(fav.scientificName)
+                            )?.name ?: fav.commonName ?: fav.scientificName,
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
@@ -672,6 +675,14 @@ private fun SpeciesRow(
                 Modifier.weight(1f).padding(start = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
+                val vietnameseName = VietnameseNames
+                    .fromDictionary(listOf(species.displayName))?.name
+                if (vietnameseName != null) {
+                    Text(
+                        vietnameseName,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
                 Text(species.displayName, style = ScientificNameStyle)
                 Text(
                     listOf(species.family, species.genus, species.rank)
@@ -706,8 +717,8 @@ private fun SpeciesDetailScreen(
     onOpenSettings: () -> Unit,
     isFavorite: Boolean,
     onBack: () -> Unit,
-    onToggleFavorite: (Boolean) -> Unit,
-    onAddToGarden: () -> Unit,
+    onToggleFavorite: (Boolean, String?) -> Unit,
+    onAddToGarden: (String?) -> Unit,
     notice: String?,
     modifier: Modifier = Modifier
 ) {
@@ -778,6 +789,20 @@ private fun SpeciesDetailScreen(
         }
     }
     val wikiInfo = (wiki as? WikipediaOutcome.Found)?.info
+    // Vietnamese common name: dictionary -> GBIF (vi) -> Wikipedia vi
+    // title. Cached per scientific name once Wikipedia has settled.
+    val vietnameseName = VietnameseNames.cached(species.displayName)
+        ?: VietnameseNames.resolve(
+            scientificNames = lookupNames,
+            gbifVernacularNames = detail.vernacularNames,
+            wikipediaLanguage = wikiInfo?.language,
+            wikipediaTitle = wikiInfo?.title
+        )
+    LaunchedEffect(species.displayName, wiki, vietnameseName) {
+        if (wiki != null && vietnameseName != null) {
+            VietnameseNames.cache(species.displayName, vietnameseName)
+        }
+    }
     val heroPhoto = wikiInfo?.photo
     var menuExpanded by remember(species.displayName) { mutableStateOf(false) }
     var viewerIndex by remember(species.displayName) {
@@ -848,7 +873,7 @@ private fun SpeciesDetailScreen(
                 translating = false
                 translateStatus = null
                 translateError =
-                    "Chưa có API key Gemini. Thêm key trong Settings " +
+                    "Chưa có API key Gemini. Thêm key trong Cài đặt " +
                         "để dịch sang tiếng Việt."
                 return@launch
             }
@@ -916,7 +941,7 @@ private fun SpeciesDetailScreen(
             val key = settingsStore.perenualKey()
             guideOutcome = if (key.isNullOrBlank()) {
                 PerenualGuideOutcome.Failure(
-                    "Chưa có API key Perenual. Thêm key trong Settings."
+                    "Chưa có API key Perenual. Thêm key trong Cài đặt."
                 )
             } else {
                 PerenualRepository.guide(speciesId, key).also { outcome ->
@@ -944,7 +969,7 @@ private fun SpeciesDetailScreen(
             if (keys.isEmpty()) {
                 guideTranslating = false
                 guideTranslateError =
-                    "Chưa có API key Gemini. Thêm key trong Settings " +
+                    "Chưa có API key Gemini. Thêm key trong Cài đặt " +
                         "để dịch sang tiếng Việt."
                 return@launch
             }
@@ -994,7 +1019,7 @@ private fun SpeciesDetailScreen(
                     contentDescription = "Quay lại",
                     onClick = onBack
                 )
-                Text("Details", style = MaterialTheme.typography.titleLarge)
+                Text("Chi tiết", style = MaterialTheme.typography.titleLarge)
                 Box {
                     CircleIconButton(
                         icon = Icons.Outlined.MoreVert,
@@ -1011,8 +1036,7 @@ private fun SpeciesDetailScreen(
                                 menuExpanded = false
                                 val shareText = buildString {
                                     append(
-                                        detail.vernacularNames
-                                            .firstOrNull()?.vernacularName
+                                        vietnameseName?.name
                                             ?: species.displayName
                                     )
                                     append(" (")
@@ -1062,14 +1086,14 @@ private fun SpeciesDetailScreen(
                             },
                             onClick = {
                                 menuExpanded = false
-                                onToggleFavorite(!isFavorite)
+                                onToggleFavorite(!isFavorite, vietnameseName?.name)
                             }
                         )
                         DropdownMenuItem(
                             text = { Text("Thêm vào vườn") },
                             onClick = {
                                 menuExpanded = false
-                                onAddToGarden()
+                                onAddToGarden(vietnameseName?.name)
                             }
                         )
                     }
@@ -1153,8 +1177,7 @@ private fun SpeciesDetailScreen(
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        detail.vernacularNames.firstOrNull()?.vernacularName
-                            ?: species.displayName,
+                        vietnameseName?.name ?: species.displayName,
                         style = MaterialTheme.typography.headlineMedium
                     )
                     Text(
@@ -1162,6 +1185,29 @@ private fun SpeciesDetailScreen(
                         style = ScientificNameStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (vietnameseName != null) {
+                        Text(
+                            "Tên thường gọi tiếng Việt · nguồn: " +
+                                vietnameseName.source.label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else if (wiki == null) {
+                        Text(
+                            "Đang tra tên thường gọi tiếng Việt…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant
+                        )
+                    } else {
+                        Text(
+                            "Chưa có tên thường gọi tiếng Việt " +
+                                "trong nguồn",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant
+                        )
+                    }
                     if (species.family.isNotBlank()) {
                         Text(
                             "Họ ${species.family}",
@@ -1181,7 +1227,7 @@ private fun SpeciesDetailScreen(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
-                        Text("AI Chat", style = MaterialTheme.typography.labelLarge)
+                        Text("Trò chuyện AI", style = MaterialTheme.typography.labelLarge)
                     }
                     ComingSoonTag()
                 }
@@ -1237,7 +1283,7 @@ private fun SpeciesDetailScreen(
                                     "tiết ở mục Chăm sóc (Perenual) " +
                                     "phía dưới."
                             perenualNoKey ->
-                                "Thêm API key Perenual trong Settings " +
+                                "Thêm API key Perenual trong Cài đặt " +
                                     "để xem ánh sáng, tưới nước, đất " +
                                     "và vùng chịu lạnh của loài này."
                             perenual == null ->
@@ -1252,7 +1298,7 @@ private fun SpeciesDetailScreen(
                 }
             }
         }
-        item { SectionHeader(title = "Photo Gallery") }
+        item { SectionHeader(title = "Thư viện ảnh") }
         item {
             val inatPhotos = (inat as? InatOutcome.Found)?.photos.orEmpty()
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1318,7 +1364,7 @@ private fun SpeciesDetailScreen(
                             }
                         }
                         Text(
-                            "Ảnh quan sát research-grade trên iNaturalist, " +
+                            "Ảnh quan sát đạt chuẩn nghiên cứu trên iNaturalist, " +
                                 "chỉ dùng giấy phép mở CC0/CC BY/CC BY-SA; " +
                                 "bấm ảnh để xem ngay trong app.",
                             style = MaterialTheme.typography.bodySmall,
@@ -1353,7 +1399,7 @@ private fun SpeciesDetailScreen(
                 }
             }
         }
-        item { SectionHeader(title = "General Information") }
+        item { SectionHeader(title = "Thông tin chung") }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (val outcome = wiki) {
@@ -1453,7 +1499,7 @@ private fun SpeciesDetailScreen(
                                     OutlinedButton(
                                         onClick = onOpenSettings,
                                         shape = RoundedCornerShape(999.dp)
-                                    ) { Text("Mở Settings") }
+                                    ) { Text("Mở Cài đặt") }
                                     OutlinedButton(
                                         onClick = {
                                             openExternalUrl(
@@ -1512,7 +1558,7 @@ private fun SpeciesDetailScreen(
                     TaxonomyRow("Chi", species.genus)
                     TaxonomyRow("Bậc phân loại", species.rank)
                     TaxonomyRow("Trạng thái", species.taxonomicStatus)
-                    species.id?.let { TaxonomyRow("GBIF key", it.toString()) }
+                    species.id?.let { TaxonomyRow("Mã GBIF", it.toString()) }
                 }
             }
         }
@@ -1533,7 +1579,7 @@ private fun SpeciesDetailScreen(
                         OutlinedButton(
                             onClick = onOpenSettings,
                             shape = RoundedCornerShape(999.dp)
-                        ) { Text("Mở Settings") }
+                        ) { Text("Mở Cài đặt") }
                         OutlinedButton(
                             onClick = {
                                 openExternalUrl(
@@ -1793,7 +1839,7 @@ private fun SpeciesDetailScreen(
                                             onClick = onOpenSettings,
                                             shape =
                                                 RoundedCornerShape(999.dp)
-                                        ) { Text("Mở Settings") }
+                                        ) { Text("Mở Cài đặt") }
                                         OutlinedButton(
                                             onClick = {
                                                 openExternalUrl(
@@ -1968,7 +2014,7 @@ private fun SpeciesDetailScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(
-                    onClick = { onToggleFavorite(!isFavorite) },
+                    onClick = { onToggleFavorite(!isFavorite, vietnameseName?.name) },
                     shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.fillMaxWidth().height(52.dp)
                 ) {
@@ -1980,8 +2026,8 @@ private fun SpeciesDetailScreen(
                     Text(if (isFavorite) "  Đã yêu thích" else "  Yêu thích")
                 }
                 PrimaryPillButton(
-                    text = "+  Add to garden",
-                    onClick = onAddToGarden
+                    text = "+  Thêm vào vườn",
+                    onClick = { onAddToGarden(vietnameseName?.name) }
                 )
             }
         }
