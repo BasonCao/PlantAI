@@ -41,15 +41,15 @@ private data class OnboardingPage(val title: String, val body: String)
 
 private val Pages = listOf(
     OnboardingPage(
-        title = "Plant\nidentification",
+        title = "Nhận diện\ncây",
         body = "Chụp ảnh cây của bạn\nvà nhận diện chúng."
     ),
     OnboardingPage(
-        title = "Plant\ncare",
+        title = "Chăm sóc\ncây",
         body = "Lưu cây vào vườn và nhận\nnhắc tưới nước, bón phân."
     ),
     OnboardingPage(
-        title = "Disease\ncheck",
+        title = "Kiểm tra\nbệnh",
         body = "Kiểm tra lá cây và theo dõi\nsức khỏe khu vườn của bạn."
     )
 )
