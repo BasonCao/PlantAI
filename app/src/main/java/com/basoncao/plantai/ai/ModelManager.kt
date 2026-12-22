@@ -126,7 +126,7 @@ class ModelManager(context: Context) {
         withContext(Dispatchers.IO) {
             if (url.isBlank()) {
                 return@withContext ModelOutcome.Failure(
-                    "Chưa cấu hình URL manifest model. Hãy nhập URL trong Settings."
+                    "Chưa cấu hình địa chỉ tệp manifest mô hình. Hãy nhập địa chỉ trong Cài đặt."
                 )
             }
             runCatching {
@@ -134,7 +134,7 @@ class ModelManager(context: Context) {
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
                         return@withContext ModelOutcome.Failure(
-                            "Tải manifest thất bại: HTTP ${response.code}."
+                            "Tải tệp manifest thất bại: HTTP ${response.code}."
                         )
                     }
                     val body = response.body?.string()
@@ -144,7 +144,7 @@ class ModelManager(context: Context) {
                 }
             }.getOrElse { error ->
                 ModelOutcome.Failure(
-                    "Không tải được manifest: ${error.message ?: error.javaClass.simpleName}"
+                    "Không tải được tệp manifest: ${error.message ?: error.javaClass.simpleName}"
                 )
             }
         }
@@ -155,7 +155,7 @@ class ModelManager(context: Context) {
     ): ModelOutcome<InstalledModel> = withContext(Dispatchers.IO) {
         if (entry.url.isBlank() || entry.sha256.isBlank()) {
             return@withContext ModelOutcome.Failure(
-                "Manifest thiếu URL hoặc SHA-256 cho model ${entry.id}; không tải model không kiểm chứng được."
+                "Tệp manifest thiếu địa chỉ hoặc SHA-256 cho mô hình ${entry.id}; không tải mô hình không kiểm chứng được."
             )
         }
         runCatching {
@@ -163,11 +163,11 @@ class ModelManager(context: Context) {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     return@withContext ModelOutcome.Failure(
-                        "Tải model thất bại: HTTP ${response.code}."
+                        "Tải mô hình thất bại: HTTP ${response.code}."
                     )
                 }
                 val body = response.body
-                    ?: return@withContext ModelOutcome.Failure("Máy chủ không trả dữ liệu model.")
+                    ?: return@withContext ModelOutcome.Failure("Máy chủ không trả dữ liệu mô hình.")
                 val total = body.contentLength().takeIf { it > 0 } ?: entry.sizeBytes
                 val temp = File(modelsDir, modelFileName(entry) + ".part")
                 var downloaded = 0L
@@ -186,7 +186,7 @@ class ModelManager(context: Context) {
                 if (!Sha256.matches(temp, entry.sha256)) {
                     temp.delete()
                     return@withContext ModelOutcome.Failure(
-                        "SHA-256 của model tải về không khớp manifest. Đã xóa file và không cài model."
+                        "SHA-256 của mô hình tải về không khớp tệp manifest. Đã xóa tệp và không cài mô hình."
                     )
                 }
                 val dest = File(modelsDir, modelFileName(entry))
@@ -201,7 +201,7 @@ class ModelManager(context: Context) {
             }
         }.getOrElse { error ->
             ModelOutcome.Failure(
-                "Không tải được model: ${error.message ?: error.javaClass.simpleName}"
+                "Không tải được mô hình: ${error.message ?: error.javaClass.simpleName}"
             )
         }
     }

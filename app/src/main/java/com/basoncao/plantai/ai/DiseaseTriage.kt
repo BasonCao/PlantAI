@@ -83,8 +83,8 @@ class DiseaseTriage(private val modelManager: ModelManager) {
 
         val model = modelManager.installedForTask("disease-triage")
             ?: return@withContext TriageOutcome.Uncertain(
-                "Chưa có model chẩn đoán bệnh tương thích trên thiết bị. " +
-                    "Hãy tải model mặc định trong Settings → AI & Models, " +
+                "Chưa có mô hình chẩn đoán bệnh tương thích trên thiết bị. " +
+                    "Hãy tải mô hình mặc định trong Cài đặt → AI & Models, " +
                     "hoặc hỏi chuyên gia nếu cây suy yếu nhanh. PlantAI không tự tạo kết quả chẩn đoán."
             )
         if (model.entry.labels.isEmpty()) {
@@ -96,9 +96,9 @@ class DiseaseTriage(private val modelManager: ModelManager) {
         runCatching { runInference(model, bitmap) }
             .getOrElse { error ->
                 TriageOutcome.Uncertain(
-                    "Model trên thiết bị không chạy được với ảnh này " +
+                    "Mô hình trên thiết bị không chạy được với ảnh này " +
                         "(${error.message ?: error.javaClass.simpleName}). " +
-                        "Hãy kiểm tra lại model trong Settings → AI & Models."
+                        "Hãy kiểm tra lại mô hình trong Cài đặt → AI & Models."
                 )
             }
     }
@@ -149,7 +149,7 @@ class DiseaseTriage(private val modelManager: ModelManager) {
             }
             val bestIndex = scores.indices.maxByOrNull { scores[it] } ?: -1
             if (bestIndex < 0) {
-                return TriageOutcome.Uncertain("Model không trả về kết quả.")
+                return TriageOutcome.Uncertain("Mô hình không trả về kết quả.")
             }
             val confidence = scores[bestIndex].toDouble()
             val label = labels[bestIndex]

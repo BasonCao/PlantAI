@@ -75,9 +75,9 @@ fun ModelManagerSection(settingsStore: SettingsStore) {
                     tint = MaterialTheme.colorScheme.primary
                 )
                 Column {
-                    Text("Model AI offline", style = MaterialTheme.typography.titleMedium)
+                    Text("Mô hình AI ngoại tuyến", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Đã cài ${installed.size} model · ${formatBytes(manager.totalSizeBytes())} trên thiết bị. Model không đóng gói trong APK.",
+                        "Đã cài ${installed.size} mô hình · ${formatBytes(manager.totalSizeBytes())} trên thiết bị. Mô hình không đóng gói trong APK.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -127,7 +127,7 @@ fun ModelManagerSection(settingsStore: SettingsStore) {
                                     }) {
                                         is ModelOutcome.Success -> {
                                             installed = manager.installedModels()
-                                            message = "Đã cài model sàng lọc, kiểm tra SHA-256 khớp."
+                                            message = "Đã cài mô hình sàng lọc, kiểm tra SHA-256 khớp."
                                         }
                                         is ModelOutcome.Failure -> message = outcome.message
                                     }
@@ -138,7 +138,7 @@ fun ModelManagerSection(settingsStore: SettingsStore) {
                             shape = RoundedCornerShape(14.dp)
                         ) {
                             Icon(Icons.Outlined.Download, contentDescription = null)
-                            Text("  Tải model mặc định (${formatBytes(entry.sizeBytes)})")
+                            Text("  Tải mô hình mặc định (${formatBytes(entry.sizeBytes)})")
                         }
                     }
                 }
@@ -146,13 +146,13 @@ fun ModelManagerSection(settingsStore: SettingsStore) {
 
             var advancedOpen by rememberSaveable { mutableStateOf(false) }
             TextButton(onClick = { advancedOpen = !advancedOpen }) {
-                Text(if (advancedOpen) "Ẩn nâng cao (manifest tùy chỉnh)" else "Nâng cao: manifest model tùy chỉnh")
+                Text(if (advancedOpen) "Ẩn nâng cao (tệp manifest tùy chỉnh)" else "Nâng cao: tệp manifest mô hình tùy chỉnh")
             }
             if (advancedOpen) {
             OutlinedTextField(
                 value = manifestInput,
                 onValueChange = { manifestInput = it },
-                label = { Text("URL manifest model (JSON)") },
+                label = { Text("Địa chỉ tệp manifest mô hình (JSON)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -161,7 +161,7 @@ fun ModelManagerSection(settingsStore: SettingsStore) {
                     onClick = {
                         scope.launch {
                             settingsStore.setModelManifestUrl(manifestInput)
-                            message = "Đã lưu URL manifest."
+                            message = "Đã lưu địa chỉ tệp manifest."
                         }
                     },
                     shape = RoundedCornerShape(14.dp)
@@ -176,8 +176,8 @@ fun ModelManagerSection(settingsStore: SettingsStore) {
                                 is ModelOutcome.Success -> {
                                     available = outcome.value
                                     message = if (outcome.value.isEmpty())
-                                        "Manifest không có model nào."
-                                    else "Manifest có ${outcome.value.size} model."
+                                        "Tệp manifest không có mô hình nào."
+                                    else "Tệp manifest có ${outcome.value.size} mô hình."
                                 }
                                 is ModelOutcome.Failure -> message = outcome.message
                             }
@@ -185,7 +185,7 @@ fun ModelManagerSection(settingsStore: SettingsStore) {
                         }
                     },
                     shape = RoundedCornerShape(14.dp)
-                ) { Text("Kiểm tra manifest") }
+                ) { Text("Kiểm tra tệp manifest") }
             }
 
             }
@@ -291,7 +291,7 @@ fun ModelManagerSection(settingsStore: SettingsStore) {
                         message = "Đã xóa model ${model.entry.id}."
                     }) {
                         Icon(
-                            Icons.Outlined.DeleteOutline, contentDescription = "Xóa model",
+                            Icons.Outlined.DeleteOutline, contentDescription = "Xóa mô hình",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
