@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import com.basoncao.plantai.data.FavoriteEntity
 import com.basoncao.plantai.data.IdentificationEntity
 import com.basoncao.plantai.data.PlantRepository
+import com.basoncao.plantai.feature.encyclopedia.VietnameseNames
 import com.basoncao.plantai.feature.update.UpdateBanner
 import com.basoncao.plantai.feature.update.UpdateState
 import com.basoncao.plantai.ui.components.BotanicalArt
@@ -68,7 +69,7 @@ import com.basoncao.plantai.ui.theme.PlantPastel
 import com.basoncao.plantai.ui.theme.ScientificNameStyle
 import kotlinx.coroutines.launch
 
-private val DiscoverCategories = listOf("All", "Decor", "Pet-Friendly", "Blooming")
+private val DiscoverCategories = listOf("Tất cả", "Trang trí", "An toàn thú cưng", "Đang ra hoa")
 
 /** One Discover card, always backed by real local data. */
 private data class DiscoverItem(
@@ -177,7 +178,7 @@ fun HomeScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PastelActionTile(
                     icon = Icons.Outlined.PhotoCamera,
-                    label = "Identify",
+                    label = "Nhận diện",
                     container = PlantPastel.YellowContainer,
                     tint = PlantPastel.YellowTint,
                     modifier = Modifier.weight(1f),
@@ -185,7 +186,7 @@ fun HomeScreen(
                 )
                 PastelActionTile(
                     icon = Icons.Outlined.Yard,
-                    label = "Plant Care",
+                    label = "Chăm sóc",
                     container = PlantPastel.GreenContainer,
                     tint = PlantPastel.GreenTint,
                     modifier = Modifier.weight(1f),
@@ -193,7 +194,7 @@ fun HomeScreen(
                 )
                 PastelActionTile(
                     icon = Icons.Outlined.HealthAndSafety,
-                    label = "Diagnose",
+                    label = "Chẩn đoán",
                     container = PlantPastel.PinkContainer,
                     tint = PlantPastel.PinkTint,
                     modifier = Modifier.weight(1f),
@@ -201,7 +202,7 @@ fun HomeScreen(
                 )
                 PastelActionTile(
                     icon = Icons.Outlined.SmartToy,
-                    label = "AI Chat",
+                    label = "Trò chuyện AI",
                     container = PlantPastel.BlueContainer,
                     tint = PlantPastel.BlueTint,
                     modifier = Modifier.weight(1f),
@@ -230,7 +231,7 @@ fun HomeScreen(
                             tint = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            "Có $dueCount việc chăm sóc đến hạn trong My Garden",
+                            "Có $dueCount việc chăm sóc đến hạn trong Vườn của tôi",
                             style = MaterialTheme.typography.titleMedium
                         )
                     }
@@ -240,8 +241,8 @@ fun HomeScreen(
 
         item {
             SectionHeader(
-                title = "Discover plant",
-                actionLabel = "See all",
+                title = "Khám phá cây",
+                actionLabel = "Xem tất cả",
                 onAction = onExplore
             )
         }
@@ -321,8 +322,8 @@ fun HomeScreen(
 
         item {
             SectionHeader(
-                title = "Easy-Care Plants",
-                actionLabel = "See all",
+                title = "Cây dễ chăm sóc",
+                actionLabel = "Xem tất cả",
                 onAction = onGarden
             )
         }
@@ -340,7 +341,9 @@ fun HomeScreen(
             val easyCareKeys = LazyKeys.unique("home-garden", easyCarePlants.map { it.id })
             itemsIndexed(easyCarePlants, key = { index, _ -> easyCareKeys[index] }) { _, plant ->
                 EasyCareRow(
-                    title = plant.name,
+                    title = plant.scientificName?.let {
+                        VietnameseNames.fromDictionary(listOf(it))?.name
+                    } ?: plant.name,
                     subtitle = "Tưới mỗi ${plant.waterIntervalDays} ngày · " +
                         "bón phân mỗi ${plant.fertilizeIntervalDays} ngày",
                     imagePath = plant.photoPath,
@@ -383,7 +386,10 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            item.topCommonName ?: item.topScientificName,
+                            VietnameseNames.fromDictionary(
+                                listOf(item.topScientificName)
+                            )?.name ?: item.topCommonName
+                                ?: item.topScientificName,
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
@@ -406,7 +412,7 @@ fun HomeScreen(
         InfoDialog(
             title = "Thông báo",
             body = if (dueCount > 0)
-                "Bạn có $dueCount việc chăm sóc cây đến hạn. Mở My Garden để xem và đánh dấu đã chăm."
+                "Bạn có $dueCount việc chăm sóc cây đến hạn. Mở Vườn của tôi để xem và đánh dấu đã chăm."
             else
                 "Chưa có thông báo nào. Nhắc chăm sóc cây sẽ xuất hiện tại đây.",
             onDismiss = { showNotifications = false }
@@ -414,7 +420,7 @@ fun HomeScreen(
     }
     if (showAiChatSoon) {
         InfoDialog(
-            title = "AI Chat — Sắp có",
+            title = "Trò chuyện AI — Sắp có",
             body = "Trò chuyện với AI về cây chưa được triển khai. Hiện bạn có thể " +
                 "nhận diện cây, tra bách khoa GBIF và quản lý vườn chăm sóc.",
             onDismiss = { showAiChatSoon = false }
@@ -481,7 +487,8 @@ private fun unknownCareMetrics(): List<CareMetric> = listOf(
 
 private fun FavoriteEntity.toDiscoverItem(): DiscoverItem = DiscoverItem(
     key = "fav:$scientificName",
-    title = commonName ?: scientificName,
+    title = VietnameseNames.fromDictionary(listOf(scientificName))?.name
+        ?: commonName ?: scientificName,
     subtitle = scientificName,
     imagePath = null,
     isFavorite = true,
@@ -493,7 +500,8 @@ private fun FavoriteEntity.toDiscoverItem(): DiscoverItem = DiscoverItem(
 
 private fun IdentificationEntity.toDiscoverItem(): DiscoverItem = DiscoverItem(
     key = "id:$id",
-    title = topCommonName ?: topScientificName,
+    title = VietnameseNames.fromDictionary(listOf(topScientificName))?.name
+        ?: topCommonName ?: topScientificName,
     subtitle = topScientificName,
     imagePath = imagePath,
     isFavorite = false,
