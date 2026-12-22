@@ -21,24 +21,24 @@ class PlantAiUiTest {
         if (skip.fetchSemanticsNodes().isNotEmpty()) {
             skip[0].performClick()
         }
-        composeRule.onNodeWithText("Discover plant").assertIsDisplayed()
+        composeRule.onNodeWithText("Khám phá cây").assertIsDisplayed()
 
         // Raised center scan button opens Identify.
-        composeRule.onNodeWithContentDescription("Identify").performClick()
+        composeRule.onNodeWithContentDescription("Nhận diện").performClick()
         composeRule.onNodeWithText("Bộ phận chụp").assertIsDisplayed()
 
-        composeRule.onNodeWithText("My Garden").performClick()
+        composeRule.onNodeWithText("Vườn của tôi").performClick()
         composeRule.onNodeWithText("  Thêm cây").assertIsDisplayed()
 
-        composeRule.onNodeWithText("Explore").performClick()
+        composeRule.onNodeWithText("Khám phá").performClick()
         composeRule.onNodeWithText("  Tìm trên GBIF").assertIsDisplayed()
 
-        composeRule.onNodeWithText("Settings").performClick()
+        composeRule.onNodeWithText("Cài đặt").performClick()
         composeRule.onNodeWithText("Cập nhật ứng dụng")
             .performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Kiểm tra cập nhật").assertIsDisplayed()
 
-        composeRule.onNodeWithText("Home").performClick()
-        composeRule.onNodeWithText("Discover plant").assertIsDisplayed()
+        composeRule.onNodeWithText("Trang chủ").performClick()
+        composeRule.onNodeWithText("Khám phá cây").assertIsDisplayed()
     }
 }
