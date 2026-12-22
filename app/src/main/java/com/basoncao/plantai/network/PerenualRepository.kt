@@ -199,7 +199,7 @@ object PerenualCare {
     fun errorMessage(httpCode: Int): String = when (httpCode) {
         401, 403 ->
             "API key Perenual không hợp lệ hoặc không có quyền. " +
-                "Kiểm tra lại key trong Settings."
+                "Kiểm tra lại key trong Cài đặt."
         429 ->
             "Đã hết lượt Perenual hôm nay (gói miễn phí 100 lượt/ngày). " +
                 "Thử lại vào ngày mai hoặc nâng gói tại perenual.com."
@@ -402,7 +402,7 @@ object PerenualRepository {
         }
         if (apiKey.isBlank()) {
             return PerenualGuideOutcome.Failure(
-                "Chưa có API key Perenual. Thêm key trong Settings."
+                "Chưa có API key Perenual. Thêm key trong Cài đặt."
             )
         }
         return withContext(Dispatchers.IO) {

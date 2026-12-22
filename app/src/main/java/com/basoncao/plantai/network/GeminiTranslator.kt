@@ -83,13 +83,13 @@ object GeminiTranslation {
 
     fun errorMessage(httpCode: Int): String = when (httpCode) {
         400, 403 ->
-            "API key Gemini không hợp lệ hoặc không có quyền dùng model này. " +
-                "Kiểm tra lại key trong Settings."
+            "API key Gemini không hợp lệ hoặc không có quyền dùng mô hình này. " +
+                "Kiểm tra lại key trong Cài đặt."
         429 ->
             "Đã hết lượt miễn phí Gemini (giới hạn theo phút/ngày của dự án). " +
-                "Thử lại sau hoặc thêm key từ dự án khác trong Settings."
+                "Thử lại sau hoặc thêm key từ dự án khác trong Cài đặt."
         404 ->
-            "Model dịch Gemini không khả dụng cho dự án của key này."
+            "Mô hình dịch Gemini không khả dụng cho dự án của key này."
         in 500..599 ->
             "Máy chủ Gemini đang lỗi (HTTP $httpCode). Thử lại sau."
         else -> "Dịch thất bại (HTTP $httpCode)."
@@ -151,7 +151,7 @@ object GeminiTranslator {
         val keys = apiKeys.map { it.trim() }.filter { it.isNotBlank() }
         if (keys.isEmpty()) {
             return GeminiOutcome.Failure(
-                "Chưa có API key Gemini. Thêm key trong Settings để dịch."
+                "Chưa có API key Gemini. Thêm key trong Cài đặt để dịch."
             )
         }
         val cacheKey = GeminiTranslation.cacheKey(speciesName, sourceText)

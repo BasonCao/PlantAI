@@ -50,7 +50,7 @@ class PlantNetRepository(
         if (useProxy && proxyUrl.isNullOrBlank()) {
             return IdentifyOutcome.Failure(
                 IdentifyOutcome.Kind.NO_KEY,
-                "Máy chủ nhận diện mặc định chưa sẵn sàng, hãy nhập key riêng trong Settings để nhận diện trực tuyến."
+                "Máy chủ nhận diện mặc định chưa sẵn sàng, hãy nhập key riêng trong Cài đặt để nhận diện trực tuyến."
             )
         }
         return try {
@@ -110,7 +110,7 @@ class PlantNetRepository(
                 )
                 response.code() == 401 || response.code() == 403 -> IdentifyOutcome.Failure(
                     IdentifyOutcome.Kind.INVALID_KEY,
-                    "API key Pl@ntNet không hợp lệ hoặc bị giới hạn (HTTP ${response.code()}). Kiểm tra lại key trong Settings."
+                    "API key Pl@ntNet không hợp lệ hoặc bị giới hạn (HTTP ${response.code()}). Kiểm tra lại key trong Cài đặt."
                 )
                 response.code() == 404 -> IdentifyOutcome.Failure(
                     IdentifyOutcome.Kind.NOT_PLANT,
