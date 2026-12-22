@@ -57,12 +57,12 @@ class CareReminderWorker(
                 CHANNEL_ID,
                 "Nhắc chăm sóc cây",
                 NotificationManager.IMPORTANCE_DEFAULT
-            ).apply { description = "Nhắc tưới nước và bón phân cho cây trong My Garden" }
+            ).apply { description = "Nhắc tưới nước và bón phân cho cây trong Vườn của tôi" }
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("PlantAI: $total việc chăm sóc đến hạn")
-            .setContentText(lines.firstOrNull() ?: "Mở My Garden để xem lịch chăm sóc")
+            .setContentText(lines.firstOrNull() ?: "Mở Vườn của tôi để xem lịch chăm sóc")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n"))
             )
